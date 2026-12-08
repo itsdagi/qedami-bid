@@ -1,0 +1,421 @@
+// Qedami Bid — full schema. Created in B1 so later sections never fight over migrations.
+// Money is always Int santim. A user can hold each bid amount only once per auction,
+// enforced by the partial unique index in the first migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  SUPPORT
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum Language {
+  am
+  en
+}
+
+enum OtpPurpose {
+  REGISTER
+  LOGIN
+  RESET_PASSWORD
+  CHANGE_PHONE
+}
+
+enum AuctionStatus {
+  DRAFT
+  SCHEDULED
+  OPEN
+  CLOSED
+  RESULTED
+  NO_WINNER
+  CANCELLED
+  COMPLETED
+  UNCLAIMED
+}
+
+enum FeedbackMode {
+  BLIND
+  OWN_STATUS
+}
+
+enum BidStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  EXPIRED
+  LATE
+  REFUNDED
+  DISQUALIFIED
+}
+
+enum PaymentPurpose {
+  ENTRY_FEE
+  WINNER_ORDER
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum Provider {
+  MOCK
+  CHAPA
+  TELEBIRR
+  CBE_BIRR
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  PAID
+  PREPARING
+  SHIPPED
+  DELIVERED
+  FORFEITED
+}
+
+enum LimitPeriod {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum ExclusionType {
+  BREAK
+  SELF_EXCLUSION
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+model User {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  phone           String     @unique // E.164, e.g. +251911234567
+  phoneVerifiedAt DateTime?
+  fullName        String
+  passwordHash    String
+  dateOfBirth     DateTime   @db.Date
+  language        Language   @default(am)
+  role            Role       @default(USER)
+  status          UserStatus @default(ACTIVE)
+  termsVersion    String
+  termsAcceptedAt DateTime
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  bids          Bid[]
+  payments      Payment[]
+  sessions      Session[]
+  orders        Order[]
+  limits        SpendingLimit[]
+  exclusions    SelfExclusion[]
+  notifications Notification[]
+}
+
+model OtpCode {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  phone      String
+  purpose    OtpPurpose
+  codeHash   String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose, createdAt])
+}
+
+model Session {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  tokenHash String    @unique // SHA-256 of the refresh token
+  familyId  String    @db.Uuid // all rotations of one login share a family
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Auction {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  slug              String        @unique
+  titleAm           String
+  titleEn           String
+  descriptionAm     String
+  descriptionEn     String
+  images            String[] // storage keys, first = cover
+  retailValueSantim Int
+  minBidSantim      Int           @default(1)
+  maxBidSantim      Int
+  bidStepSantim     Int           @default(1)
+  entryFeeSantim    Int
+  deliveryFeeSantim Int           @default(0)
+  maxBidsPerUser    Int?
+  feedbackMode      FeedbackMode  @default(OWN_STATUS)
+  featured          Boolean       @default(false)
+  startsAt          DateTime
+  closesAt          DateTime
+  resultsAt         DateTime // >= closesAt + settlement window
+  status            AuctionStatus @default(DRAFT)
+  cancelReason      String?
+  createdById       String        @db.Uuid
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  bids   Bid[]
+  result AuctionResult?
+  orders Order[]
+
+  @@index([status, closesAt])
+}
+
+model Bid {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  auctionId    String    @db.Uuid
+  auction      Auction   @relation(fields: [auctionId], references: [id])
+  userId       String    @db.Uuid
+  user         User      @relation(fields: [userId], references: [id])
+  amountSantim Int
+  status       BidStatus @default(PENDING_PAYMENT)
+  paymentId    String    @db.Uuid
+  payment      Payment   @relation(fields: [paymentId], references: [id])
+  confirmedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([auctionId, status, amountSantim])
+  @@index([userId, auctionId])
+}
+
+model Payment {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  userId         String         @db.Uuid
+  user           User           @relation(fields: [userId], references: [id])
+  purpose        PaymentPurpose
+  provider       Provider
+  amountSantim   Int
+  currency       String         @default("ETB")
+  status         PaymentStatus  @default(CREATED)
+  txRef          String         @unique // our reference sent to the provider
+  providerTxId   String?        @unique // provider's transaction id
+  checkoutUrl    String?
+  idempotencyKey String?        @unique
+  payerPhone     String? // wallet number reported by the provider
+  paidAt         DateTime? // provider's timestamp, used for the close cut-off
+  expiresAt      DateTime
+  failureReason  String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  bids   Bid[]
+  order  Order?
+  events PaymentEvent[]
+
+  @@index([status, expiresAt])
+}
+
+/// Every webhook / verify response, kept for audits.
+model PaymentEvent {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  paymentId String   @db.Uuid
+  payment   Payment  @relation(fields: [paymentId], references: [id])
+  source    String // WEBHOOK | VERIFY | RETURN | ADMIN
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([paymentId, createdAt])
+}
+
+model AuctionResult {
+  auctionId           String    @id @db.Uuid
+  auction             Auction   @relation(fields: [auctionId], references: [id])
+  winningBidId        String?   @db.Uuid
+  winnerUserId        String?   @db.Uuid
+  winningAmountSantim Int?
+  fallbackRank        Int       @default(0) // 0 = original winner, 1 = first fallback...
+  totalConfirmedBids  Int
+  totalParticipants   Int
+  uniqueAmountCount   Int
+  bidSetHash          String // SHA-256 of the sorted confirmed bid list
+  algorithmVersion    String // e.g. "lub-v1"
+  computedAt          DateTime
+  publishedAt         DateTime?
+}
+
+model Order {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  auctionId         String      @db.Uuid
+  auction           Auction     @relation(fields: [auctionId], references: [id])
+  userId            String      @db.Uuid
+  user              User        @relation(fields: [userId], references: [id])
+  bidId             String      @unique @db.Uuid
+  itemSantim        Int
+  deliveryFeeSantim Int
+  totalSantim       Int
+  status            OrderStatus @default(AWAITING_PAYMENT)
+  dueAt             DateTime // results + 48h
+  paymentId         String?     @unique @db.Uuid
+  payment           Payment?    @relation(fields: [paymentId], references: [id])
+  recipientName     String?
+  recipientPhone    String?
+  city              String?
+  subCity           String?
+  addressLine       String?
+  deliveryNote      String?
+  trackingNote      String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@index([status, dueAt])
+}
+
+model SpendingLimit {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  userId             String      @db.Uuid
+  user               User        @relation(fields: [userId], references: [id])
+  period             LimitPeriod
+  amountSantim       Int
+  pendingSantim      Int? // requested increase
+  pendingEffectiveAt DateTime? // now + 24h
+  updatedAt          DateTime    @updatedAt
+
+  @@unique([userId, period])
+}
+
+model SelfExclusion {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id])
+  type      ExclusionType
+  startsAt  DateTime      @default(now())
+  endsAt    DateTime? // null = indefinite
+  createdAt DateTime      @default(now())
+
+  @@index([userId, endsAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  channel   String // SMS | IN_APP
+  template  String // e.g. BID_CONFIRMED, YOU_WON
+  data      Json
+  status    String    @default("QUEUED") // QUEUED | SENT | FAILED
+  readAt    DateTime?
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// ---------- Shared-hosting replacements for Redis ----------
+
+/// Live count per amount (B8).
+model AuctionAmount {
+  auctionId      String @db.Uuid
+  amountSantim   Int
+  confirmedCount Int    @default(0)
+
+  @@id([auctionId, amountSantim])
+  @@index([auctionId, confirmedCount, amountSantim])
+}
+
+/// Live totals per auction (B8).
+model AuctionStats {
+  auctionId          String   @id @db.Uuid
+  totalConfirmedBids Int      @default(0)
+  participantCount   Int      @default(0)
+  version            Int      @default(0) // +1 on every change; used as the ETag
+  updatedAt          DateTime @updatedAt
+}
+
+/// Job queue run by cron (B14).
+model Job {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  type        String // e.g. auction.close, payment.expire
+  payload     Json
+  runAt       DateTime
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  lastError   String?
+  lockedAt    DateTime?
+  uniqueKey   String?   @unique // e.g. "auction.close:<auctionId>"
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, runAt])
+}
+
+/// Fixed-window counters (B2, B13).
+model RateLimit {
+  key         String   @id // e.g. "otp:phone:+251911234567"
+  windowStart DateTime
+  count       Int
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}
+
+/// Fraud signals (B13).
+model FraudFlag {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @db.Uuid
+  signal       String
+  severity     String // LOW | MEDIUM | HIGH
+  details      Json
+  reviewedAt   DateTime?
+  reviewedById String?   @db.Uuid
+  outcome      String? // CLEARED | CONFIRMED
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, reviewedAt])
+}
+
+/// Cron heartbeat and last runs of recurring tasks.
+model SystemState {
+  key       String   @id // e.g. "cron.heartbeat", "payment.reconcile.lastRun"
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  actorId    String?  @db.Uuid // null = system
+  action     String // e.g. AUCTION_PUBLISHED, USER_SUSPENDED
+  entityType String
+  entityId   String
+  before     Json?
+  after      Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+}

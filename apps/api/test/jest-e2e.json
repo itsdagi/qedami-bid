@@ -1,0 +1,11 @@
+{
+  "preset": "ts-jest",
+  "testEnvironment": "node",
+  "rootDir": "..",
+  "roots": ["<rootDir>/test/e2e"],
+  "testRegex": ".*\\.spec\\.ts$",
+  "moduleNameMapper": {
+    "^@qedami/shared$": "<rootDir>/../../packages/shared/src/index.ts"
+  },
+  "setupFiles": ["<rootDir>/test/setup-env.ts"]
+}

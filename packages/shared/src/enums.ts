@@ -1,0 +1,140 @@
+/**
+ * Enum values shared by the API and the web app. They mirror the Prisma enums in
+ * `apps/api/prisma/schema.prisma`; keep both in step.
+ */
+
+export const Role = { USER: 'USER', SUPPORT: 'SUPPORT', ADMIN: 'ADMIN' } as const;
+export type Role = (typeof Role)[keyof typeof Role];
+
+export const UserStatus = { ACTIVE: 'ACTIVE', SUSPENDED: 'SUSPENDED', CLOSED: 'CLOSED' } as const;
+export type UserStatus = (typeof UserStatus)[keyof typeof UserStatus];
+
+export const Language = { am: 'am', en: 'en' } as const;
+export type Language = (typeof Language)[keyof typeof Language];
+
+export const OtpPurpose = {
+  REGISTER: 'REGISTER',
+  LOGIN: 'LOGIN',
+  RESET_PASSWORD: 'RESET_PASSWORD',
+  CHANGE_PHONE: 'CHANGE_PHONE',
+} as const;
+export type OtpPurpose = (typeof OtpPurpose)[keyof typeof OtpPurpose];
+
+export const AuctionStatus = {
+  DRAFT: 'DRAFT',
+  SCHEDULED: 'SCHEDULED',
+  OPEN: 'OPEN',
+  CLOSED: 'CLOSED',
+  RESULTED: 'RESULTED',
+  NO_WINNER: 'NO_WINNER',
+  CANCELLED: 'CANCELLED',
+  COMPLETED: 'COMPLETED',
+  UNCLAIMED: 'UNCLAIMED',
+} as const;
+export type AuctionStatus = (typeof AuctionStatus)[keyof typeof AuctionStatus];
+
+export const FeedbackMode = { BLIND: 'BLIND', OWN_STATUS: 'OWN_STATUS' } as const;
+export type FeedbackMode = (typeof FeedbackMode)[keyof typeof FeedbackMode];
+
+export const BidStatus = {
+  PENDING_PAYMENT: 'PENDING_PAYMENT',
+  CONFIRMED: 'CONFIRMED',
+  EXPIRED: 'EXPIRED',
+  LATE: 'LATE',
+  REFUNDED: 'REFUNDED',
+  DISQUALIFIED: 'DISQUALIFIED',
+} as const;
+export type BidStatus = (typeof BidStatus)[keyof typeof BidStatus];
+
+/** Live feedback shown to a bidder before results (B8). */
+export const BidFeedback = {
+  LOWEST_UNIQUE: 'LOWEST_UNIQUE',
+  UNIQUE: 'UNIQUE',
+  NOT_UNIQUE: 'NOT_UNIQUE',
+} as const;
+export type BidFeedback = (typeof BidFeedback)[keyof typeof BidFeedback];
+
+/** Final outcome shown on a bid after results (B7). */
+export const BidOutcome = {
+  WON: 'WON',
+  UNIQUE_NOT_LOWEST: 'UNIQUE_NOT_LOWEST',
+  NOT_UNIQUE: 'NOT_UNIQUE',
+  LATE: 'LATE',
+  EXPIRED: 'EXPIRED',
+} as const;
+export type BidOutcome = (typeof BidOutcome)[keyof typeof BidOutcome];
+
+export const PaymentPurpose = { ENTRY_FEE: 'ENTRY_FEE', WINNER_ORDER: 'WINNER_ORDER' } as const;
+export type PaymentPurpose = (typeof PaymentPurpose)[keyof typeof PaymentPurpose];
+
+export const PaymentStatus = {
+  CREATED: 'CREATED',
+  PENDING: 'PENDING',
+  PAID: 'PAID',
+  FAILED: 'FAILED',
+  EXPIRED: 'EXPIRED',
+  REFUND_PENDING: 'REFUND_PENDING',
+  REFUNDED: 'REFUNDED',
+} as const;
+export type PaymentStatus = (typeof PaymentStatus)[keyof typeof PaymentStatus];
+
+export const Provider = {
+  MOCK: 'MOCK',
+  CHAPA: 'CHAPA',
+  TELEBIRR: 'TELEBIRR',
+  CBE_BIRR: 'CBE_BIRR',
+} as const;
+export type Provider = (typeof Provider)[keyof typeof Provider];
+
+/** Payment methods Chapa's direct charge API accepts. */
+export const PaymentMethod = {
+  telebirr: 'telebirr',
+  cbebirr: 'cbebirr',
+  mpesa: 'mpesa',
+  ebirr: 'ebirr',
+} as const;
+export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
+
+export const OrderStatus = {
+  AWAITING_PAYMENT: 'AWAITING_PAYMENT',
+  PAID: 'PAID',
+  PREPARING: 'PREPARING',
+  SHIPPED: 'SHIPPED',
+  DELIVERED: 'DELIVERED',
+  FORFEITED: 'FORFEITED',
+} as const;
+export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
+
+export const LimitPeriod = { DAILY: 'DAILY', WEEKLY: 'WEEKLY', MONTHLY: 'MONTHLY' } as const;
+export type LimitPeriod = (typeof LimitPeriod)[keyof typeof LimitPeriod];
+
+export const ExclusionType = { BREAK: 'BREAK', SELF_EXCLUSION: 'SELF_EXCLUSION' } as const;
+export type ExclusionType = (typeof ExclusionType)[keyof typeof ExclusionType];
+
+export const JobStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  DONE: 'DONE',
+  FAILED: 'FAILED',
+} as const;
+export type JobStatus = (typeof JobStatus)[keyof typeof JobStatus];
+
+/** Auction statuses shown in the public "ended" tab. */
+export const ENDED_AUCTION_STATUSES: AuctionStatus[] = [
+  AuctionStatus.CLOSED,
+  AuctionStatus.RESULTED,
+  AuctionStatus.NO_WINNER,
+  AuctionStatus.COMPLETED,
+  AuctionStatus.UNCLAIMED,
+];
+
+/** Bid statuses that hold an amount for a user (enforced by the partial unique index). */
+export const LIVE_BID_STATUSES: BidStatus[] = [BidStatus.PENDING_PAYMENT, BidStatus.CONFIRMED];
+
+/** Payment statuses that no longer change on their own. */
+export const FINAL_PAYMENT_STATUSES: PaymentStatus[] = [
+  PaymentStatus.PAID,
+  PaymentStatus.FAILED,
+  PaymentStatus.EXPIRED,
+  PaymentStatus.REFUNDED,
+];
