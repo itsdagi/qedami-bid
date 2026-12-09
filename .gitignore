@@ -9,3 +9,4 @@ logs/
 !.env.example
 uploads/
 .DS_Store
+*.tsbuildinfo
