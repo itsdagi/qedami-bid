@@ -44,6 +44,20 @@ curl http://localhost:4000/api/v1/time
 node apps/api/dist/cron.js      # one cron pass: heartbeat + due jobs
 ```
 
+Signing in locally: every seeded account uses the password `Qedami-Dev-4417`
+(`SEED_PASSWORD`), so `+251911000001` is a ready-made admin. To register a new account,
+ask for a code and read it back from the development SMS log:
+
+```bash
+curl -X POST http://localhost:4000/api/v1/auth/otp/request \
+  -H 'Content-Type: application/json' \
+  -d '{"phone":"0911234567","purpose":"REGISTER"}'
+
+curl 'http://localhost:4000/api/v1/dev/last-sms?phone=0911234567'
+```
+
+`GET /dev/last-sms` is not registered when `NODE_ENV=production`.
+
 ## Tests
 
 ```bash

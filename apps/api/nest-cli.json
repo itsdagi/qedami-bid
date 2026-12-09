@@ -4,6 +4,17 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "deleteOutDir": true,
-    "tsConfigPath": "tsconfig.build.json"
+    "tsConfigPath": "tsconfig.build.json",
+    "assets": [
+      {
+        "include": "modules/auth/data/*.txt",
+        "outDir": "dist"
+      },
+      {
+        "include": "modules/auth/data/*.md",
+        "outDir": "dist"
+      }
+    ],
+    "watchAssets": true
   }
 }

@@ -7,6 +7,8 @@ import { buildLoggerOptions } from './common/logger.config';
 import { InfraModule } from './infra/infra.module';
 import { HealthModule } from './modules/health/health.module';
 import { JobsModule } from './modules/jobs/jobs.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
   imports: [
@@ -18,6 +20,8 @@ import { JobsModule } from './modules/jobs/jobs.module';
     }),
     CommonModule,
     InfraModule,
+    NotificationsModule,
+    AuthModule,
     JobsModule,
     HealthModule,
   ],

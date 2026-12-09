@@ -16,6 +16,9 @@
       "@qedami/shared": ["../../packages/shared/src/index.ts"]
     }
   },
+  "ts-node": {
+    "files": true
+  },
   "include": ["src/**/*.ts", "prisma/**/*.ts", "test/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

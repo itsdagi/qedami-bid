@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -45,6 +46,17 @@ describe('seed (B1)', () => {
       .map((a) => a.status)
       .sort();
     expect(statuses).toEqual(['CLOSED', 'OPEN', 'SCHEDULED']);
+
+    // Seeded accounts carry a real Argon2id hash and can sign in (B2).
+    const admin = await prisma.user.findUniqueOrThrow({ where: { phone: '+251911000001' } });
+    expect(admin.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(admin.phoneVerifiedAt).not.toBeNull();
+
+    const loggedIn = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ phone: '+251911000001', password: 'Qedami-Dev-4417' })
+      .expect(200);
+    expect(loggedIn.body.user).toMatchObject({ role: 'ADMIN', phone: '+251911000001' });
 
     // Running it again must not throw and must not duplicate anything.
     await runSeed();

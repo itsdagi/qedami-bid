@@ -7,6 +7,8 @@ declare global {
       id?: string;
       /** Raw body, kept for payment webhook signature checks (B5). */
       rawBody?: Buffer;
+      /** Set by JwtAuthGuard once an access token checks out. */
+      user?: import('../modules/auth/auth.types').AuthPrincipal;
     }
   }
 }

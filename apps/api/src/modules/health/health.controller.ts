@@ -1,6 +1,7 @@
 import { Controller, Get, Header, HttpCode } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Clock } from '../../common/clock';
+import { Public } from '../auth/decorators/public.decorator';
 import { HealthService, type HealthReport } from './health.service';
 
 @ApiTags('health')
@@ -11,6 +12,7 @@ export class HealthController {
     private readonly clock: Clock,
   ) {}
 
+  @Public()
   @Get('health')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
@@ -31,6 +33,7 @@ export class HealthController {
     return this.health.check();
   }
 
+  @Public()
   @Get('time')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Server time in UTC, used to sync countdowns' })

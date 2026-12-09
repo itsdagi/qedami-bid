@@ -4,8 +4,9 @@
  *
  *   pnpm --filter api seed
  *
- * Passwords: B1 has no password hashing yet (Argon2id arrives in B2), so seeded
- * accounts carry a placeholder hash that no password can match. B2 replaces it.
+ * Passwords: every seeded account shares one development password, hashed with the
+ * same Argon2id settings the API uses. Override it with SEED_PASSWORD. The seed
+ * refuses to run against a production environment.
  */
 import { config as loadDotenv } from 'dotenv';
 import { existsSync } from 'node:fs';
@@ -16,9 +17,20 @@ if (existsSync(envFile)) loadDotenv({ path: envFile, override: false });
 
 import { PrismaClient, AuctionStatus, FeedbackMode, Language, Role } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { Algorithm, hash } from '@node-rs/argon2';
 
-const PLACEHOLDER_PASSWORD_HASH = '$placeholder$set-in-B2';
+const SEED_PASSWORD = process.env.SEED_PASSWORD ?? 'Qedami-Dev-4417';
 const TERMS_VERSION = process.env.TERMS_VERSION ?? '2026-12-01';
+
+/** Must match PasswordService, or a seeded account could not log in. */
+const ARGON2_OPTIONS = {
+  algorithm: Algorithm.Argon2id,
+  memoryCost: 19_456,
+  timeCost: 2,
+  parallelism: 1,
+} as const;
+
+let seedPasswordHash = '';
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL, max: 3 });
 const prisma = new PrismaClient({ adapter });
@@ -28,7 +40,12 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 async function main(): Promise<void> {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('The seed creates accounts with a known password; never run it in production.');
+  }
+
   const now = Date.now();
+  seedPasswordHash = await hash(SEED_PASSWORD, ARGON2_OPTIONS);
 
   const admin = await upsertUser({
     phone: '+251911000001',
@@ -122,7 +139,7 @@ async function main(): Promise<void> {
   process.stdout.write(
     `Seeded: admin ${admin.phone}, users ${abebe.phone} and ${sara.phone}, ` +
       `3 auctions (open one: ${open.slug}).\n` +
-      `Passwords are placeholders until B2 adds Argon2id hashing.\n`,
+      `Every seeded account signs in with the password: ${SEED_PASSWORD}\n`,
   );
 }
 
@@ -144,7 +161,7 @@ async function upsertUser(input: SeedUser) {
       role: input.role,
       language: input.language,
       dateOfBirth: input.dateOfBirth,
-      passwordHash: PLACEHOLDER_PASSWORD_HASH,
+      passwordHash: seedPasswordHash,
       phoneVerifiedAt: now,
       termsVersion: TERMS_VERSION,
       termsAcceptedAt: now,
@@ -154,6 +171,8 @@ async function upsertUser(input: SeedUser) {
       role: input.role,
       language: input.language,
       dateOfBirth: input.dateOfBirth,
+      // Re-seeding resets the development password, so a stale hash cannot lock anyone out.
+      passwordHash: seedPasswordHash,
     },
   });
 }
