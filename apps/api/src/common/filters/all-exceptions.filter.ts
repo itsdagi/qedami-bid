@@ -58,6 +58,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
+    // body-parser and other `http-errors` throwers: a plain Error carrying a status.
+    const httpErrorStatus = statusOf(exception);
+    if (httpErrorStatus && httpErrorStatus >= 400 && httpErrorStatus < 500) {
+      return {
+        status: httpErrorStatus,
+        body: {
+          error: {
+            code: codeForStatus(httpErrorStatus),
+            message:
+              httpErrorStatus === HttpStatus.PAYLOAD_TOO_LARGE
+                ? 'Request body is too large'
+                : 'Could not read the request',
+          },
+        },
+      };
+    }
+
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,
       body: {
@@ -68,6 +85,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
       },
     };
   }
+}
+
+/** `http-errors` instances (body-parser, raw-body) expose `status` / `statusCode`. */
+function statusOf(exception: unknown): number | null {
+  if (typeof exception !== 'object' || exception === null) return null;
+  const candidate =
+    (exception as { status?: unknown }).status ??
+    (exception as { statusCode?: unknown }).statusCode;
+  return typeof candidate === 'number' && Number.isInteger(candidate) ? candidate : null;
 }
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {

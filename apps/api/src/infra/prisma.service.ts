@@ -24,7 +24,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
     super({
       adapter,
-      log: config.isProduction ? ['warn', 'error'] : ['warn', 'error'],
+      // Tests assert on rejected queries on purpose; their errors are not news.
+      log: config.isTest ? [] : ['warn', 'error'],
     });
   }
 
@@ -59,7 +60,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     }
 
     const tables = await this.$queryRaw<{ tablename: string }[]>`
-      SELECT tablename FROM pg_tables
+      SELECT tablename::text AS tablename FROM pg_tables
       WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     `;
     if (tables.length === 0) return;

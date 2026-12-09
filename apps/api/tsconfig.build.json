@@ -3,6 +3,8 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "./dist",
+    // Keep the incremental cache inside dist so `deleteOutDir` really starts fresh.
+    "tsBuildInfoFile": "./dist/.tsbuildinfo",
     "paths": {}
   },
   "include": ["src/**/*.ts"],

@@ -22,7 +22,7 @@ describe('database constraints (B1)', () => {
 
   it('has the partial unique index on live bids', async () => {
     const rows = await prisma.$queryRaw<{ indexdef: string }[]>`
-      SELECT indexdef FROM pg_indexes
+      SELECT indexdef::text AS indexdef FROM pg_indexes
       WHERE schemaname = 'public' AND indexname = 'bid_user_amount_live'
     `;
     expect(rows).toHaveLength(1);
@@ -38,7 +38,7 @@ describe('database constraints (B1)', () => {
     ['Payment', 'payment_amount_positive'],
   ])('has the %s check constraint %s', async (table, constraint) => {
     const rows = await prisma.$queryRaw<{ conname: string }[]>`
-      SELECT conname FROM pg_constraint
+      SELECT conname::text AS conname FROM pg_constraint
       WHERE conname = ${constraint} AND conrelid = ${`"${table}"`}::regclass
     `;
     expect(rows).toHaveLength(1);
@@ -46,7 +46,7 @@ describe('database constraints (B1)', () => {
 
   it('has the append-only trigger on AuditLog', async () => {
     const rows = await prisma.$queryRaw<{ tgname: string }[]>`
-      SELECT tgname FROM pg_trigger
+      SELECT tgname::text AS tgname FROM pg_trigger
       WHERE tgname = 'audit_log_no_change' AND NOT tgisinternal
     `;
     expect(rows).toHaveLength(1);

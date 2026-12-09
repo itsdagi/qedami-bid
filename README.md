@@ -22,9 +22,7 @@ Requires Node 22+, pnpm and a local PostgreSQL 16 (no Docker).
 
 ```bash
 # 1. databases (once)
-sudo -u postgres psql -c "CREATE ROLE lub LOGIN PASSWORD 'lub' CREATEDB;"
-sudo -u postgres createdb -O lub lub_dev
-sudo -u postgres createdb -O lub lub_test
+sudo bash scripts/setup-local-db.sh
 
 # 2. dependencies and environment
 pnpm install

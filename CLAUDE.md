@@ -15,5 +15,7 @@
 
 ## Local setup
 
-- PostgreSQL 16 runs locally (no Docker). Databases: `lub_dev`, `lub_test`.
+- PostgreSQL 16 runs locally (no Docker). Databases: `lub_dev`, `lub_test`,
+  created once by `sudo bash scripts/setup-local-db.sh` (role `lub`, password `lub`).
 - `pnpm dev` runs the API on port 4000 with hot reload.
+- Tests always run against `lub_test`; `apps/api/.env.test` is loaded by `test/setup-env.ts`.
