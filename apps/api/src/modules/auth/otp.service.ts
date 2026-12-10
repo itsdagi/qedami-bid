@@ -6,9 +6,12 @@ import { ApiError } from '../../common/errors/api-error';
 import { Clock } from '../../common/clock';
 import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma.service';
+import { RateLimitService, type RateLimitRule } from '../../infra/rate-limit.service';
 
 export const OTP_LENGTH = 6;
 export const OTP_MAX_ATTEMPTS = 5;
+/** How long a caller must wait before asking for another code. */
+export const OTP_RESEND_SECONDS = 60;
 
 export interface IssuedOtp {
   /** The plain code. It is sent by SMS and then forgotten — only a hash is stored. */
@@ -28,9 +31,32 @@ export class OtpService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly rateLimit: RateLimitService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
   ) {}
+
+  /**
+   * Throttle code requests before anything is sent: one a minute and five an hour per
+   * number, twenty an hour per IP. Every caller that sends a code goes through here,
+   * so an SMS bill cannot be run up through a route that forgot to check.
+   */
+  async assertRequestAllowed(phone: string, ip?: string | null): Promise<void> {
+    const rules: RateLimitRule[] = [
+      { key: `otp:phone:burst:${phone}`, limit: 1, windowSeconds: OTP_RESEND_SECONDS },
+      { key: `otp:phone:hour:${phone}`, limit: 5, windowSeconds: 3600 },
+    ];
+    if (ip) rules.push({ key: `otp:ip:hour:${ip}`, limit: 20, windowSeconds: 3600 });
+
+    const verdict = await this.rateLimit.hitAll(rules);
+    if (!verdict.allowed) {
+      throw new ApiError(
+        ErrorCode.OTP_RATE_LIMITED,
+        'Too many code requests. Please wait and try again.',
+        { retryAfterSeconds: verdict.retryAfterSeconds },
+      );
+    }
+  }
 
   /** Issue a fresh code, killing any earlier unused code for this phone and purpose. */
   async issue(phone: string, purpose: OtpPurpose): Promise<IssuedOtp> {

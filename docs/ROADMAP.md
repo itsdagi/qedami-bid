@@ -7,7 +7,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 |---|---|---|---|---|
 | B1 | Project setup, config, health | Monorepo, Prisma schema + migration, config, error format, `/health`, `/time`, cron entry, seed | — | ✅ 2026-12-09 |
 | B2 | Accounts and authentication | Phone OTP register, login, refresh rotation, CSRF, cookies, console SMS | B1 | ✅ 2026-12-09 |
-| B3 | Profile, age, account status | `/me`, password/phone change, close account, `EligibilityService.canBid` | B2 | ☐ |
+| B3 | Profile, age, account status | `/me`, password/phone change, close account, `EligibilityService.canBid` | B2 | ✅ 2026-12-10 |
 | B4 | Auctions and lifecycle | Admin CRUD + publish/cancel, timed state machine, public list and detail | B1, B2 | ☐ |
 | B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ☐ |
 | B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ☐ |
@@ -82,7 +82,8 @@ Decisions taken in B2:
 - `PHONE_TAKEN` is checked **before** the OTP, because a registered phone is sent the
   "please log in" message rather than a code and so could never present a valid one.
 - Public OTP purposes are limited to `REGISTER` and `RESET_PASSWORD`. Staff 2FA (`LOGIN`)
-  is B12 and `CHANGE_PHONE` is B3.
+  is B12; `CHANGE_PHONE` landed in B3 behind `POST /me/phone/start`, which needs a
+  session, so it never became a public purpose.
 - `JWT_REFRESH_SECRET` stays unused: the spec mandates an opaque refresh token stored as a
   plain SHA-256 hash, not a second JWT.
 - `@nestjs/jwt` is pinned to v11 because v12 ships ESM only, which neither the CommonJS
@@ -94,8 +95,78 @@ Decisions taken in B2:
 Carried forward from B2:
 
 - `VerifiedPhoneGuard` is written and unit-covered but not yet attached to a route; B6
-  puts it in front of bidding, and B3 adds `EligibilityService.canBid` beside it.
+  puts it in front of bidding, beside `EligibilityService.canBid` (built in B3), whose
+  checks are a superset of the guard's.
 - Only `ConsoleSmsProvider` exists. The HTTP gateway provider arrives with B11.
+
+## B3 — done (2026-12-10)
+
+All four acceptance criteria pass; 286 tests green (`pnpm test`: 260 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| `GET /me` never returns `passwordHash` or `dateOfBirth` | `test/e2e/me-profile.spec.ts` |
+| Changing the phone to a number already in use returns 409 `PHONE_TAKEN` | `test/e2e/me-phone.spec.ts` |
+| Closing an account with a pending winner order returns 409 `ORDER_PENDING` | `test/e2e/me-close.spec.ts` |
+| After `TERMS_VERSION` changes, `canBid` is false until the user accepts | `test/e2e/me-terms.spec.ts`, `src/modules/users/eligibility.service.spec.ts` |
+
+Endpoints: `GET /me`, `PATCH /me`, `POST /me/password`, `POST /me/phone/start`,
+`POST /me/phone/confirm`, `POST /me/close`, `POST /me/terms/accept`.
+
+The job catalogue puts `accounts.anonymise` in B3, so its handler is built and tested
+here (`src/modules/users/users.jobs.ts`, `test/e2e/accounts-anonymise.spec.ts`): it
+clears the name, phone, date of birth and password hash of accounts closed longer than
+`ACCOUNT_RETENTION_DAYS` (1825 days by default), frees the phone number for
+re-registration and deletes the sessions and codes that held an IP or a number, while
+leaving the row and its orders in place. B14 wires it to the daily schedule; today only
+its tests call it.
+
+Also proven: the whitelist pipe is what stops `phone`, `dateOfBirth`, `role` and `status`
+being edited through `PATCH /me`; a password change keeps the session that made it and
+revokes the rest; the phone-change code is bound to the new number **and** the
+`CHANGE_PHONE` purpose, so a registration code for the same number will not do; the
+phone-change request is throttled by the same OTP counters as registration; closing
+revokes every session, clears the cookies and leaves the user row and its orders in
+place; a closed or suspended account can still read `GET /me` so the web app can
+explain why, but can change nothing.
+
+Decisions taken in B3:
+
+- `GET /me` answers for suspended and closed accounts, with the reason in `canBidReason`.
+  An access token outlives a suspension by up to its 15 minutes, and a user who has just
+  closed their account needs to be told that is what happened. Every other `/me` route
+  refuses with `ACCOUNT_SUSPENDED` or `FORBIDDEN`.
+- `canBidReason` is its own small vocabulary in `packages/shared/src/eligibility.ts`,
+  not the error-code table: `ACCOUNT_CLOSED` has no error code of its own, and a reason
+  shown on a profile screen is not the same thing as a rejected request.
+  `EligibilityService.assertCanBid` maps each reason onto the error B6 must return.
+- Self-exclusion is already checked, although B10 builds the endpoints that create
+  `SelfExclusion` rows. The table exists, and a check that arrives later is a check that
+  can be forgotten.
+- A pending winner order is one in `OPEN_ORDER_STATUSES` (`AWAITING_PAYMENT`, `PAID`,
+  `PREPARING`, `SHIPPED`). `DELIVERED` and `FORFEITED` are finished, so they do not block.
+- Phone change asks for the password as well as the code, so a stolen session cannot
+  move an account onto an attacker's number.
+- A password change does not sign out the device making it; a phone change leaves every
+  session alone, since the credential did not change.
+- The OTP throttle moved from `AuthService` into `OtpService.assertRequestAllowed`, so
+  `/me/phone/start` is limited by the same counters as registration rather than a copy
+  of them.
+
+Carried forward from B3:
+
+- No SMS tells the old number that the phone changed, and nothing tells the user their
+  password changed. Both are B11 notifications.
+- `AccountsAnonymiseJob.run()` has no scheduler behind it: the B1 cron runner takes the
+  lock and writes the heartbeat but does not claim `Job` rows yet. B14 adds the recurring
+  registry that calls it daily.
+- The job dates "closed" from the user row's `updatedAt`, because the schema has no
+  `closedAt`. A later write pushes anonymisation back rather than forward, so the error
+  is always on the side of keeping data longer, never clearing it early. If that becomes
+  too coarse, a `closedAt` column is the fix.
+- `ACCOUNT_RETENTION_DAYS` defaults to five years, chosen rather than specified. It
+  belongs with the licensing question in the open decisions below.
+- `EligibilityService.assertCanBid` has no caller yet: B6 puts it in front of bidding.
 
 ## Phases (matching the frontend spec)
 
@@ -115,3 +186,4 @@ Carried forward from B2:
 - [ ] Late payments → refund the entry fee (default) or never refund?
 - [ ] Pre-close visibility → `OWN_STATUS` (default) or `BLIND` per auction?
 - [ ] Licensing: does this format need a lottery licence in Ethiopia, and what identity checks come with it?
+- [ ] Retention: how long must a closed account's name, phone and date of birth be kept? `ACCOUNT_RETENTION_DAYS` assumes five years.

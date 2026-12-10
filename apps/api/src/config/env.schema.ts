@@ -100,6 +100,9 @@ export const envSchema = z
 
     // Legal
     TERMS_VERSION: z.string().min(1, 'TERMS_VERSION is required'),
+    /** How long a closed account's personal fields are kept before the daily
+     *  `accounts.anonymise` job clears them. Five years by default. */
+    ACCOUNT_RETENTION_DAYS: intFromEnv(1825, 1),
 
     // Docs
     SWAGGER_ENABLED: booleanish(false),

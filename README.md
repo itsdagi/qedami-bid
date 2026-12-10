@@ -58,6 +58,21 @@ curl 'http://localhost:4000/api/v1/dev/last-sms?phone=0911234567'
 
 `GET /dev/last-sms` is not registered when `NODE_ENV=production`.
 
+Once signed in, `GET /api/v1/me` shows the profile and whether the account may bid:
+
+```bash
+curl -b cookies.txt http://localhost:4000/api/v1/me
+```
+
+Cookie-authenticated writes must echo the `csrf_token` cookie in `X-CSRF-Token`:
+
+```bash
+curl -X PATCH http://localhost:4000/api/v1/me \
+  -b cookies.txt -H "X-CSRF-Token: $CSRF" \
+  -H 'Content-Type: application/json' \
+  -d '{"language":"am"}'
+```
+
 ## Tests
 
 ```bash

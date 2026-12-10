@@ -3,7 +3,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Language } from '@qedami/shared';
 import { PhoneField } from './phone.transform';
 
-/** Purposes a visitor may ask for. Staff 2FA (LOGIN) arrives in B12, phone change in B3. */
+/**
+ * Purposes a visitor may ask for without signing in. Staff 2FA (LOGIN) arrives in B12;
+ * CHANGE_PHONE is issued by `POST /me/phone/start`, which needs a session.
+ */
 export const PublicOtpPurpose = {
   REGISTER: 'REGISTER',
   RESET_PASSWORD: 'RESET_PASSWORD',

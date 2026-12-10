@@ -142,3 +142,83 @@ export function birthDateAgo(years: number, extraDays = 0): string {
   const date = new Date(Date.UTC(today.year - years, today.month - 1, today.day + extraDays));
   return date.toISOString().slice(0, 10);
 }
+
+/** A signed-in browser: the cookies to send back and the CSRF value to echo. */
+export interface AuthedSession {
+  userId: string;
+  phone: string;
+  password: string;
+  cookies: string[];
+  csrf: string;
+}
+
+/** Read the session a register, login or refresh response just handed out. */
+export function sessionFrom(
+  response: Response,
+  phone: string,
+  password: string = STRONG_PASSWORD,
+): AuthedSession {
+  return {
+    userId: (response.body as { user?: { id: string } }).user?.id ?? '',
+    phone,
+    password,
+    cookies: cookieHeader(response),
+    csrf: cookieValue(response, 'csrf_token'),
+  };
+}
+
+/** Register a brand-new account and return its session. */
+export async function signUp(
+  app: NestExpressApplication,
+  prisma: PrismaService,
+  options: RegisterOptions,
+): Promise<AuthedSession> {
+  const response = await register(app, prisma, { ...options, status: 201 });
+  return sessionFrom(response, options.phone, options.password ?? STRONG_PASSWORD);
+}
+
+/** Log an existing account in again — a second device, or a fresh session after a change. */
+export async function signIn(
+  app: NestExpressApplication,
+  phone: string,
+  password: string = STRONG_PASSWORD,
+): Promise<AuthedSession> {
+  const response = await login(app, phone, password).expect(200);
+  return sessionFrom(response, phone, password);
+}
+
+/** A request carrying the session cookies and the matching CSRF header. */
+export function asUser(
+  app: NestExpressApplication,
+  session: AuthedSession,
+  method: 'get' | 'post' | 'patch' | 'delete',
+  path: string,
+  body?: string | object,
+): request.Test {
+  const test = request(app.getHttpServer())
+    [method](path)
+    .set('Cookie', session.cookies)
+    .set('X-CSRF-Token', session.csrf);
+
+  return body === undefined ? test : test.send(body);
+}
+
+/** Ask for a `CHANGE_PHONE` code and read it back off the console provider. */
+export async function phoneChangeCode(
+  app: NestExpressApplication,
+  prisma: PrismaService,
+  session: AuthedSession,
+  newPhone: string,
+): Promise<string> {
+  await clearRateLimits(prisma);
+  await asUser(app, session, 'post', `${API}/me/phone/start`, { newPhone }).expect(200);
+  return otpCodeFor(app, newPhone);
+}
+
+/** The raw cookie value this session is carrying, e.g. `refresh_token`. */
+export function sessionCookie(session: AuthedSession, name: string): string {
+  const prefix = `${name}=`;
+  const found = session.cookies.find((cookie) => cookie.startsWith(prefix));
+  if (!found) throw new Error(`Session is not carrying a ${name} cookie`);
+  return found.slice(prefix.length);
+}

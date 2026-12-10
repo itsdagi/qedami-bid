@@ -8,6 +8,7 @@ import { InfraModule } from './infra/infra.module';
 import { HealthModule } from './modules/health/health.module';
 import { JobsModule } from './modules/jobs/jobs.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { UsersModule } from './modules/users/users.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -22,6 +23,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     InfraModule,
     NotificationsModule,
     AuthModule,
+    UsersModule,
     JobsModule,
     HealthModule,
   ],

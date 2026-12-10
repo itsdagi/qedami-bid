@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { closeApp, createTestApp } from '../utils/test-app';
 import { PrismaService } from '../../src/infra/prisma.service';
 import { OTP_MAX_ATTEMPTS } from '../../src/modules/auth/otp.service';
-import { OTP_RESEND_SECONDS } from '../../src/modules/auth/auth.service';
+import { OTP_RESEND_SECONDS } from '../../src/modules/auth/otp.service';
 import {
   API,
   STRONG_PASSWORD,

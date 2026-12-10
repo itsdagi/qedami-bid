@@ -131,6 +131,14 @@ export const ENDED_AUCTION_STATUSES: AuctionStatus[] = [
 /** Bid statuses that hold an amount for a user (enforced by the partial unique index). */
 export const LIVE_BID_STATUSES: BidStatus[] = [BidStatus.PENDING_PAYMENT, BidStatus.CONFIRMED];
 
+/** Orders still being settled or fulfilled: the user cannot close their account yet. */
+export const OPEN_ORDER_STATUSES: OrderStatus[] = [
+  OrderStatus.AWAITING_PAYMENT,
+  OrderStatus.PAID,
+  OrderStatus.PREPARING,
+  OrderStatus.SHIPPED,
+];
+
 /** Payment statuses that no longer change on their own. */
 export const FINAL_PAYMENT_STATUSES: PaymentStatus[] = [
   PaymentStatus.PAID,

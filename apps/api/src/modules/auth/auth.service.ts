@@ -5,18 +5,17 @@ import { ApiError } from '../../common/errors/api-error';
 import { Clock } from '../../common/clock';
 import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma.service';
-import { RateLimitService, type RateLimitRule } from '../../infra/rate-limit.service';
+import { RateLimitService } from '../../infra/rate-limit.service';
 import { SmsProvider } from '../notifications/sms/sms-provider';
 import { renderTemplate } from '../notifications/templates';
 import { toUserView, type UserView } from '../users/user.view';
-import { OtpService } from './otp.service';
+import { OtpService, OTP_RESEND_SECONDS } from './otp.service';
 import { PasswordService } from './password.service';
 import { SessionsService } from './sessions.service';
 import { calculateAge, isAdult, MIN_AGE_YEARS, parseBirthDate } from './age';
 import type { IssuedTokens, SessionContext } from './auth.types';
 import type { LoginDto, RegisterDto, RequestOtpDto, ResetPasswordDto } from './dto';
 
-export const OTP_RESEND_SECONDS = 60;
 export const LOGIN_MAX_FAILURES = 5;
 export const LOGIN_LOCKOUT_SECONDS = 15 * 60;
 
@@ -49,7 +48,7 @@ export class AuthService {
     dto: RequestOtpDto,
     context: RequestContext,
   ): Promise<{ resendAfterSeconds: number }> {
-    await this.enforceOtpRateLimits(dto.phone, context.ip);
+    await this.otp.assertRequestAllowed(dto.phone, context.ip);
 
     const user = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
     const language = dto.language ?? (user?.language as Language | undefined) ?? Language.am;
@@ -192,23 +191,6 @@ export class AuthService {
   }
 
   // --- internals ------------------------------------------------------------
-
-  private async enforceOtpRateLimits(phone: string, ip?: string | null): Promise<void> {
-    const rules: RateLimitRule[] = [
-      { key: `otp:phone:burst:${phone}`, limit: 1, windowSeconds: OTP_RESEND_SECONDS },
-      { key: `otp:phone:hour:${phone}`, limit: 5, windowSeconds: 3600 },
-    ];
-    if (ip) rules.push({ key: `otp:ip:hour:${ip}`, limit: 20, windowSeconds: 3600 });
-
-    const verdict = await this.rateLimit.hitAll(rules);
-    if (!verdict.allowed) {
-      throw new ApiError(
-        ErrorCode.OTP_RATE_LIMITED,
-        'Too many code requests. Please wait and try again.',
-        { retryAfterSeconds: verdict.retryAfterSeconds },
-      );
-    }
-  }
 
   private async assertNotLockedOut(phone: string): Promise<void> {
     const counter = await this.rateLimit.peek(loginFailureKey(phone));
