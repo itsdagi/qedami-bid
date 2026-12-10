@@ -28,6 +28,9 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestIdMiddleware).forRoutes('*');
+    // Express 5 (Nest 11) parses paths with path-to-regexp v8: a bare '*' is rejected
+    // and auto-converted with a warning, so spell the catch-all out. The braces make the
+    // segment optional, so the prefix root itself is covered too.
+    consumer.apply(RequestIdMiddleware).forRoutes('{*path}');
   }
 }

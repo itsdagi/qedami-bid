@@ -70,6 +70,16 @@ describe('health and time (B1)', () => {
       .expect(200);
     expect(response.headers['x-request-id']).toBe('edge-abc-123');
   });
+
+  it('covers unknown routes too, so a 404 can still be traced', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/nope').expect(404);
+    expect(response.headers['x-request-id']).toBeDefined();
+  });
+
+  it('covers the prefix root, which the catch-all pattern must not skip', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1').expect(404);
+    expect(response.headers['x-request-id']).toBeDefined();
+  });
 });
 
 describe('error format (B1)', () => {

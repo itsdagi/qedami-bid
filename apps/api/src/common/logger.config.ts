@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { RequestMethod } from '@nestjs/common';
 import type { Params } from 'nestjs-pino';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { maskPhone } from '@qedami/shared';
@@ -15,6 +16,9 @@ export function buildLoggerOptions(config: AppConfigService): Params {
   const level = config.isTest ? 'silent' : config.get('LOG_LEVEL');
 
   return {
+    // nestjs-pino defaults to the bare '*' path, which path-to-regexp v8 rejects and
+    // Nest only auto-converts with a warning per middleware. Spell it out instead.
+    forRoutes: [{ path: '{*path}', method: RequestMethod.ALL }],
     pinoHttp: {
       level,
       genReqId: (req: IncomingMessage, res: ServerResponse) => {

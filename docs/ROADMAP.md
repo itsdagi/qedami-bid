@@ -70,6 +70,13 @@ its reset on success; suspended and closed accounts; Argon2id hashing and the co
 password list; the Postgres fixed-window rate limiter under a concurrent burst
 (`test/e2e/rate-limit.spec.ts`).
 
+Follow-up (2026-12-10): startup no longer logs `Unsupported route path: "/api/v1/*"`.
+Both `RequestIdMiddleware` and the nestjs-pino request logger now register the
+path-to-regexp v8 catch-all `{*path}` instead of a bare `*`, which Nest had been
+auto-converting with a warning on every boot. Covered by `test/e2e/health.spec.ts`
+(request id present on unknown routes and on the prefix root) and
+`src/common/logger.config.spec.ts`. 172 API tests green.
+
 Decisions taken in B2:
 
 - `PHONE_TAKEN` is checked **before** the OTP, because a registered phone is sent the

@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { RequestMethod } from '@nestjs/common';
 import { Writable } from 'node:stream';
 import type { AppConfigService } from '../config';
 import { buildLoggerOptions } from './logger.config';
@@ -39,6 +40,14 @@ describe('logger configuration', () => {
     } as AppConfigService).pinoHttp as pino.LoggerOptions;
 
     expect(options.level).toBe('silent');
+  });
+
+  it('applies the request logger to a named catch-all, not the legacy bare star', () => {
+    // A bare '*' still works, but only because Nest auto-converts it and warns twice
+    // on every boot. Keeping the named form keeps startup output clean.
+    expect(buildLoggerOptions(fakeConfig()).forRoutes).toEqual([
+      { path: '{*path}', method: RequestMethod.ALL },
+    ]);
   });
 
   it('redacts passwords, codes and tokens out of a request body', () => {
