@@ -1,41 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import type { Order, OrderStatus } from '@prisma/client';
 import { PrismaService } from '../../src/infra/prisma.service';
+import { createAuctionRow } from './auctions';
 
 /**
- * Minimal rows for the winner-order checks B3 needs. B4 and B9 build the real
- * auction and order flows; until then an order can be written straight to the
- * database, because `bidId` and `createdById` carry no foreign key.
+ * A winner order. B9 builds the real checkout; until then an order can be written
+ * straight to the database, because `bidId` carries no foreign key.
  */
-export async function createAuction(prisma: PrismaService) {
-  const closesAt = new Date(Date.now() - 60 * 60 * 1000);
-
-  return prisma.auction.create({
-    data: {
-      slug: `test-auction-${randomUUID()}`,
-      titleAm: 'የፈተና ጨረታ',
-      titleEn: 'Test auction',
-      descriptionAm: 'መግለጫ',
-      descriptionEn: 'Description',
-      images: [],
-      retailValueSantim: 1_500_000,
-      maxBidSantim: 10_000,
-      entryFeeSantim: 2_000,
-      startsAt: new Date(closesAt.getTime() - 24 * 60 * 60 * 1000),
-      closesAt,
-      resultsAt: new Date(closesAt.getTime() + 15 * 60 * 1000),
-      status: 'RESULTED',
-      createdById: randomUUID(),
-    },
-  });
-}
-
 export async function createOrder(
   prisma: PrismaService,
   userId: string,
   status: OrderStatus = 'AWAITING_PAYMENT',
 ): Promise<Order> {
-  const auction = await createAuction(prisma);
+  const closesAt = new Date(Date.now() - 60 * 60 * 1000);
+  const auction = await createAuctionRow(prisma, {
+    status: 'RESULTED',
+    startsAt: new Date(closesAt.getTime() - 24 * 60 * 60 * 1000),
+    closesAt,
+    resultsAt: new Date(closesAt.getTime() + 15 * 60 * 1000),
+  });
 
   return prisma.order.create({
     data: {

@@ -29,6 +29,8 @@ describe('cron entry point (B1)', () => {
 
   beforeEach(async () => {
     await prisma.systemState.deleteMany({ where: { key: SystemStateKey.CRON_HEARTBEAT } });
+    // This spec times a cron pass, so it must not inherit another suite's queue.
+    await prisma.job.deleteMany({});
   });
 
   it('writes the heartbeat and takes the runner lock', async () => {

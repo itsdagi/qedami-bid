@@ -8,7 +8,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B1 | Project setup, config, health | Monorepo, Prisma schema + migration, config, error format, `/health`, `/time`, cron entry, seed | — | ✅ 2026-12-09 |
 | B2 | Accounts and authentication | Phone OTP register, login, refresh rotation, CSRF, cookies, console SMS | B1 | ✅ 2026-12-09 |
 | B3 | Profile, age, account status | `/me`, password/phone change, close account, `EligibilityService.canBid` | B2 | ✅ 2026-12-10 |
-| B4 | Auctions and lifecycle | Admin CRUD + publish/cancel, timed state machine, public list and detail | B1, B2 | ☐ |
+| B4 | Auctions and lifecycle | Admin CRUD + publish/cancel, timed state machine, public list and detail | B1, B2 | ✅ 2026-12-10 |
 | B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ☐ |
 | B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ☐ |
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ☐ |
@@ -167,6 +167,83 @@ Carried forward from B3:
 - `ACCOUNT_RETENTION_DAYS` defaults to five years, chosen rather than specified. It
   belongs with the licensing question in the open decisions below.
 - `EligibilityService.assertCanBid` has no caller yet: B6 puts it in front of bidding.
+
+## B4 — done (2026-12-10)
+
+All seven acceptance criteria pass; 425 tests green (`pnpm test`: 399 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| Publishing with `resultsAt` 5 minutes after `closesAt` returns 400 naming the field | `test/e2e/admin-auctions.spec.ts`, `src/modules/auctions/auction-publish.checks.spec.ts` |
+| Past `startsAt`, the auction opens within a minute even with its job deleted | `test/e2e/auction-lifecycle.spec.ts` ("opens an auction whose job was deleted") |
+| Two workers closing at once produce one transition and one audit entry | `test/e2e/auction-lifecycle.spec.ts` ("two workers at once") |
+| Changing `entryFeeSantim` on an `OPEN` auction returns 409 `AUCTION_FROZEN_FIELD` | `test/e2e/auction-edit-rules.spec.ts` |
+| Moving `closesAt` earlier on an `OPEN` auction is refused | `test/e2e/auction-edit-rules.spec.ts` |
+| `DRAFT` auctions never appear in public lists | `test/e2e/auctions-public.spec.ts` |
+| Cancelling an `OPEN` auction queues a refund for every `PAID` entry fee | `test/e2e/auction-cancel.spec.ts` |
+
+Endpoints: `GET /auctions`, `GET /auctions/:slug`, `GET|POST /admin/auctions`,
+`GET|PATCH /admin/auctions/:id`, `POST /admin/auctions/:id/publish`,
+`POST /admin/auctions/:id/cancel`, `POST /admin/uploads/presign`.
+
+B4 also had to build the parts of B14 it depends on, as the spec's "build the runner
+early" says: `JobsService.enqueue/cancel` with `uniqueKey` upserts, a handler registry,
+and the runner's stuck-job reset, recurring tasks and claim loop
+(`FOR UPDATE SKIP LOCKED`, retry backoff 1/2/5/10/30 minutes, then `FAILED`). The full
+catalogue, monitoring and admin job list are still B14's. `AuditService` landed here too,
+because every edit after publish must be auditable; B12 adds the endpoints that read it.
+
+Also proven: the publish checks report every fault at once, each naming its field;
+support staff are refused the admin routes; the three lifecycle jobs are queued on
+publish and moved when a time moves; a cancelled auction's jobs are cancelled; refunds
+are keyed by payment so cancelling twice cannot pay twice; list pagination neither
+repeats nor skips; the ten-second list cache answers a repeat without touching the
+database; the public detail hides storage keys and `createdById`; a cancelled auction
+leaves the lists but keeps its own page.
+
+Decisions taken in B4:
+
+- The runner claims **only job types that have a registered handler**. `auction.result`
+  is queued by publish but run by B7, so without this it would burn its five attempts
+  and land in `FAILED` before B7 exists. Instead the row waits, untouched.
+- An `OPEN` auction freezes everything except words, pictures, `featured` and the two
+  end times — so `retailValueSantim`, `feedbackMode` and `slug` are frozen too, not just
+  the fees named in the spec. Anything a bidder may have read before paying should not
+  move under them.
+- Moving `closesAt` or `resultsAt` earlier is `VALIDATION_FAILED` (400), not
+  `AUCTION_FROZEN_FIELD` (409): the field is editable, the direction is not.
+- A transition and its audit entry share one transaction, which is what makes the
+  two-worker criterion hold: the loser's conditional update matches nothing after the
+  row lock is released, so it writes no audit entry either.
+- The sweeper opens an auction whose whole window has already passed and closes it on
+  the next pass, rather than jumping `SCHEDULED` straight to `CLOSED`. One minute of
+  being briefly open is cheaper than a state machine with a shortcut in it.
+- The sweeper re-queues a missing `auction.result` row but never revives a `FAILED` one:
+  an endless retry would hide a real problem.
+- Draft edits write no audit entry; every edit from `SCHEDULED` onwards does.
+- The list cache is per process. Passenger runs several, so two readers can be up to ten
+  seconds apart from each other. For a read cache on an auction that runs for days that
+  is invisible, and it needs no Redis.
+
+Carried forward from B4:
+
+- **The timestamp columns are `timestamp without time zone`, not `timestamptz` as the
+  conventions ask.** Prisma stores and reads them as UTC consistently, so the API is
+  correct, but this database's session timezone is `Africa/Addis_Ababa`: any raw SQL that
+  writes or compares `now()` would be three hours out. Every raw query in the codebase
+  passes a `Clock`-derived parameter instead, and B7's SQL cross-check must do the same.
+  Migrating the columns is a change to every model and belongs with B15's hardening.
+- `POST /admin/uploads/presign` returns a local-driver target of `POST /admin/uploads`,
+  which does not exist yet: the r2 driver is the production path, and the endpoint that
+  accepts the bytes needs a raw body parser. Until then a local-driver admin passes
+  storage keys by hand.
+- `auction.result` has no handler (B7) and `payment.refund` has none (B5). Both are
+  queued correctly and wait in `PENDING`.
+- `participantCount` reads `AuctionStats`, which nothing maintains yet; it is 0 until B8
+  keeps the counters.
+- Broadcasting `auction:opened` and `auction:closed` is listed as a side effect in the
+  spec's lifecycle table. There is no transport for it yet — B8's polling endpoints and
+  B11's notifications are where it surfaces.
 
 ## Phases (matching the frontend spec)
 

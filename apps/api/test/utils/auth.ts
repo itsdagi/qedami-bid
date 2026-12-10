@@ -222,3 +222,18 @@ export function sessionCookie(session: AuthedSession, name: string): string {
   if (!found) throw new Error(`Session is not carrying a ${name} cookie`);
   return found.slice(prefix.length);
 }
+
+/**
+ * A signed-in admin. The role travels in the access token, so the account is
+ * promoted and then signed in again — exactly what happens in real life.
+ */
+export async function signUpAdmin(
+  app: NestExpressApplication,
+  prisma: PrismaService,
+  phone: string,
+): Promise<AuthedSession> {
+  const user = await signUp(app, prisma, { phone });
+  await prisma.user.update({ where: { id: user.userId }, data: { role: 'ADMIN' } });
+  await clearRateLimits(prisma);
+  return signIn(app, user.phone);
+}

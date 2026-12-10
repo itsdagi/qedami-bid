@@ -373,6 +373,362 @@
         ]
       }
     },
+    "/api/v1/auctions": {
+      "get": {
+        "operationId": "AuctionsController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Id of the last item on the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "tab",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "live",
+              "type": "string",
+              "enum": [
+                "live",
+                "upcoming",
+                "ended"
+              ]
+            }
+          },
+          {
+            "name": "featured",
+            "required": false,
+            "in": "query",
+            "description": "Only auctions on the front page",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Live, upcoming or ended auctions",
+        "tags": [
+          "auctions"
+        ]
+      }
+    },
+    "/api/v1/auctions/{slug}": {
+      "get": {
+        "operationId": "AuctionsController_find",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "One auction by slug, in both languages",
+        "tags": [
+          "auctions"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions": {
+      "get": {
+        "operationId": "AdminAuctionsController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Id of the last item on the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "SCHEDULED",
+                "OPEN",
+                "CLOSED",
+                "RESULTED",
+                "NO_WINNER",
+                "CANCELLED",
+                "COMPLETED",
+                "UNCLAIMED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "Every auction, newest first, drafts included",
+        "tags": [
+          "admin: auctions"
+        ]
+      },
+      "post": {
+        "operationId": "AdminAuctionsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAuctionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "Create a draft auction",
+        "tags": [
+          "admin: auctions"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions/{id}": {
+      "get": {
+        "operationId": "AdminAuctionsController_find",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "One auction by id, with storage keys",
+        "tags": [
+          "admin: auctions"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminAuctionsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAuctionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "Edit an auction, as far as its status allows",
+        "tags": [
+          "admin: auctions"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions/{id}/publish": {
+      "post": {
+        "operationId": "AdminAuctionsController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "Validate a draft and schedule it",
+        "tags": [
+          "admin: auctions"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions/{id}/cancel": {
+      "post": {
+        "operationId": "AdminAuctionsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelAuctionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "Cancel with a reason; refunds every paid entry fee",
+        "tags": [
+          "admin: auctions"
+        ]
+      }
+    },
+    "/api/v1/admin/uploads/presign": {
+      "post": {
+        "operationId": "AdminUploadsController_presign",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "A URL to upload one image to, and the key to save on the auction",
+        "tags": [
+          "admin: uploads"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "HealthController_getHealth",
@@ -657,6 +1013,229 @@
         },
         "required": [
           "password"
+        ]
+      },
+      "CreateAuctionDto": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "example": "samsung-a55",
+            "description": "URL name. Built from titleEn when left out."
+          },
+          "titleAm": {
+            "type": "string",
+            "example": "ሳምሱንግ A55"
+          },
+          "titleEn": {
+            "type": "string",
+            "example": "Samsung A55"
+          },
+          "descriptionAm": {
+            "type": "string",
+            "example": "መግለጫ…"
+          },
+          "descriptionEn": {
+            "type": "string",
+            "example": "Description…"
+          },
+          "images": {
+            "description": "Storage keys from /admin/uploads/presign; the first is the cover.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retailValueSantim": {
+            "type": "number",
+            "example": 2500000,
+            "description": "Shop price in santim"
+          },
+          "minBidSantim": {
+            "type": "number",
+            "default": 1,
+            "description": "Lowest amount a bidder may choose"
+          },
+          "maxBidSantim": {
+            "type": "number",
+            "example": 10000
+          },
+          "bidStepSantim": {
+            "type": "number",
+            "default": 1
+          },
+          "entryFeeSantim": {
+            "type": "number",
+            "example": 2000,
+            "description": "What one bid costs, in santim"
+          },
+          "deliveryFeeSantim": {
+            "type": "number",
+            "default": 0
+          },
+          "maxBidsPerUser": {
+            "type": "number",
+            "description": "Null means no limit"
+          },
+          "feedbackMode": {
+            "type": "string",
+            "enum": [
+              "BLIND",
+              "OWN_STATUS"
+            ],
+            "default": "OWN_STATUS"
+          },
+          "featured": {
+            "type": "boolean",
+            "default": false
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2027-01-10T09:00:00.000Z"
+          },
+          "closesAt": {
+            "type": "string",
+            "example": "2027-01-17T09:00:00.000Z"
+          },
+          "resultsAt": {
+            "type": "string",
+            "example": "2027-01-17T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "titleAm",
+          "titleEn",
+          "descriptionAm",
+          "descriptionEn",
+          "retailValueSantim",
+          "maxBidSantim",
+          "entryFeeSantim",
+          "startsAt",
+          "closesAt",
+          "resultsAt"
+        ]
+      },
+      "UpdateAuctionDto": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "example": "samsung-a55",
+            "description": "URL name. Built from titleEn when left out."
+          },
+          "titleAm": {
+            "type": "string",
+            "example": "ሳምሱንግ A55"
+          },
+          "titleEn": {
+            "type": "string",
+            "example": "Samsung A55"
+          },
+          "descriptionAm": {
+            "type": "string",
+            "example": "መግለጫ…"
+          },
+          "descriptionEn": {
+            "type": "string",
+            "example": "Description…"
+          },
+          "images": {
+            "description": "Storage keys from /admin/uploads/presign; the first is the cover.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "retailValueSantim": {
+            "type": "number",
+            "example": 2500000,
+            "description": "Shop price in santim"
+          },
+          "minBidSantim": {
+            "type": "number",
+            "default": 1,
+            "description": "Lowest amount a bidder may choose"
+          },
+          "maxBidSantim": {
+            "type": "number",
+            "example": 10000
+          },
+          "bidStepSantim": {
+            "type": "number",
+            "default": 1
+          },
+          "entryFeeSantim": {
+            "type": "number",
+            "example": 2000,
+            "description": "What one bid costs, in santim"
+          },
+          "deliveryFeeSantim": {
+            "type": "number",
+            "default": 0
+          },
+          "maxBidsPerUser": {
+            "type": "number",
+            "description": "Null means no limit"
+          },
+          "feedbackMode": {
+            "type": "string",
+            "enum": [
+              "BLIND",
+              "OWN_STATUS"
+            ],
+            "default": "OWN_STATUS"
+          },
+          "featured": {
+            "type": "boolean",
+            "default": false
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2027-01-10T09:00:00.000Z"
+          },
+          "closesAt": {
+            "type": "string",
+            "example": "2027-01-17T09:00:00.000Z"
+          },
+          "resultsAt": {
+            "type": "string",
+            "example": "2027-01-17T09:15:00.000Z"
+          }
+        }
+      },
+      "CancelAuctionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "The supplier could not deliver the item"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "PresignUploadDto": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "example": "image/jpeg"
+          },
+          "size": {
+            "type": "number",
+            "maximum": 5242880,
+            "description": "Size in bytes"
+          }
+        },
+        "required": [
+          "contentType",
+          "size"
         ]
       }
     }
