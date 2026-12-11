@@ -14,7 +14,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ✅ 2026-12-11 |
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ✅ 2026-12-11 |
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ✅ 2026-12-11 |
-| B10 | Responsible participation | Spending limits, 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ☐ |
+| B10 | Responsible participation | Spending limits, 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ✅ 2026-12-11 |
 | B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ☐ |
 | B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ☐ |
 | B13 | Security and anti-fraud | Postgres rate limits, fraud signals, security checklist | B2–B12 | ☐ |
@@ -623,6 +623,71 @@ Carried forward from B9:
   started failing intermittently in the full suite: other suites leave closed auctions
   behind, the sweeper re-queues their result jobs, and the pass then did real work
   inside a budget meant for booting and exiting. The five-second criterion is unchanged.
+
+## B10 — done (2026-12-11)
+
+All five acceptance criteria pass; 754 tests green (`pnpm test`: 728 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| A daily limit of ETB 300 with an ETB 100 fee fails a 4-amount bid with `remainingSantim: 30000` | `test/e2e/limits.spec.ts` |
+| Raising the daily limit from 300 to 1,000 keeps 300 in force for 24 hours | `test/e2e/limits.spec.ts` |
+| Lowering it from 1,000 to 200 applies immediately | `test/e2e/limits.spec.ts` |
+| A user on a 7-day break gets 403 `SELF_EXCLUDED` but can still pay a winner order | `test/e2e/exclusions.spec.ts` |
+| A user cannot end their own self-exclusion through any endpoint | `test/e2e/exclusions.spec.ts` |
+
+Endpoints: `GET /me/limits`, `PUT /me/limits`, `POST /me/break`,
+`POST /me/self-exclusion`. **Check 7 of B6's bid placement is now wired**, which was the
+one gap that section left on purpose.
+
+The rule the whole section turns on: tightening applies at once, loosening waits a day.
+Somebody who has just spent more than they meant to must not be able to raise their own
+ceiling in the same minute, and a tighter cap cancels a loosening that has not landed.
+
+Also proven: the periods are calendar periods in Addis Ababa, so a daily cap resets at
+local midnight rather than at midnight UTC or 24 hours after the last bid; an open
+checkout counts as spent, because it is money already committed, while a refunded
+payment does not; the most binding period is the one reported; a break can be made
+longer but never shorter; self-exclusion signs every other device out and leaves the one
+in hand alone; and an excluded user can still read their history and pay for a prize
+they already won.
+
+Decisions taken in B10:
+
+- **`pendingSantim = 0` means "remove the limit when this falls due".** The schema holds
+  a pending change in one nullable integer and `null` there already means "nothing
+  pending", so a pending *removal* needed a value of its own. Zero can never be a real
+  cap — a limit of nothing is a break, not a limit — so `PUT /me/limits` refuses 0 and
+  the value is free to carry that meaning. A cleaner schema would have a separate
+  `pendingRemoval` flag; that is a migration, and B1 settled the schema.
+- The periods come from the zone database rather than a hard-coded `+03:00`. Ethiopia
+  has been UTC+3 since 1936 with no daylight saving, so this will not matter — but a
+  spending limit is a promise to a person, and reading the offset costs nothing.
+- `check` reports the period with the least room left when several would break. The
+  specification does not say which to name, and the tightest one is the one that
+  actually stops them.
+- A second break or exclusion is accepted only if it ends *later* than the one in force.
+  Without that, "take a 90-day break, then a 1-day break" would be a way out.
+- Self-exclusion asks for the password. It cannot be undone, and a borrowed phone should
+  not be able to do it to somebody's account.
+- `ExclusionsService.lift` carries the six-month rule and writes the audit entry, but has
+  no route. The rule is B10's and belongs with the others; the staff endpoint is B12's.
+- An excluded user keeps every read endpoint and the winner checkout. The exclusion is
+  on bidding, and withholding a prize they already won would be a punishment, not a
+  protection.
+
+Carried forward from B10:
+
+- **Marketing notifications must stop while a user is excluded.** B11 owns the sending,
+  so the check belongs in `NotificationsService` once it exists; `ExclusionsService.active`
+  is what it should ask.
+- No route lifts an exclusion yet. B12 wires `ExclusionsService.lift`, which already
+  refuses before six months and audits the actor and the reason.
+- A limit change is audited against the user as actor. When B12 lets staff change one on
+  somebody's behalf, that call must pass the staff member's id instead.
+- Nothing warns a user who is approaching a cap. The numbers for it are in
+  `GET /me/limits` (`spentSantim`, `remainingSantim`), so this is a frontend choice
+  rather than missing backend work.
 
 ## Phases (matching the frontend spec)
 

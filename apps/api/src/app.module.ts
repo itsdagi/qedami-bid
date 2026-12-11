@@ -15,6 +15,7 @@ import { BidsModule } from './modules/bids/bids.module';
 import { ResultsModule } from './modules/results/results.module';
 import { LiveModule } from './modules/live/live.module';
 import { OrdersModule } from './modules/orders/orders.module';
+import { LimitsModule } from './modules/limits/limits.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
@@ -35,6 +36,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     JobsModule,
     AuctionsModule,
     LiveModule,
+    LimitsModule,
     PaymentsModule,
     BidsModule,
     ResultsModule,

@@ -17,6 +17,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import type { CheckoutView } from '../payments/payment.view';
 import { PublicResultsService } from '../results/public-results.service';
+import { LimitsService } from '../limits/limits.service';
 import { LiveCountersService } from '../live/live-counters.service';
 import { effectiveStatus } from '../live/live.service';
 import { EligibilityService } from '../users/eligibility.service';
@@ -58,6 +59,7 @@ export class BidsService {
     private readonly payments: PaymentsService,
     private readonly results: PublicResultsService,
     private readonly counters: LiveCountersService,
+    private readonly limits: LimitsService,
     private readonly eligibility: EligibilityService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
@@ -133,8 +135,8 @@ export class BidsService {
       }
     }
 
-    // 7. Spending limits are B10's: `SpendingLimit` rows exist but nothing writes them
-    //    yet, so there is nothing to check here until that section is built.
+    // 7. Would this take the bidder past a cap they set for themselves? (B10)
+    await this.limits.assertWithinLimits(userId, auction.entryFeeSantim * dto.amountsSantim.length);
 
     // 8. How many checkouts is this bidder already sitting on?
     await this.assertNotTooManyPending(userId, auctionId);

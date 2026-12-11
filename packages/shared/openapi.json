@@ -792,6 +792,94 @@
         ]
       }
     },
+    "/api/v1/me/limits": {
+      "get": {
+        "operationId": "LimitsController_view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Your spending limits, what you have spent and what is left",
+        "tags": [
+          "limits"
+        ]
+      },
+      "put": {
+        "operationId": "LimitsController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLimitsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Set or remove your daily, weekly and monthly caps",
+        "tags": [
+          "limits"
+        ]
+      }
+    },
+    "/api/v1/me/break": {
+      "post": {
+        "operationId": "LimitsController_startBreak",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartBreakDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Stop yourself bidding for a day, a week, a month or three",
+        "tags": [
+          "limits"
+        ]
+      }
+    },
+    "/api/v1/me/self-exclusion": {
+      "post": {
+        "operationId": "LimitsController_selfExclude",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfExcludeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Close your account to bidding",
+        "tags": [
+          "limits"
+        ]
+      }
+    },
     "/api/v1/payments/webhooks/{provider}": {
       "post": {
         "operationId": "PaymentsController_webhook",
@@ -1805,6 +1893,68 @@
         "required": [
           "contentType",
           "size"
+        ]
+      },
+      "SetLimitsDto": {
+        "type": "object",
+        "properties": {
+          "daily": {
+            "type": "object",
+            "nullable": true,
+            "minimum": 100,
+            "example": 30000
+          },
+          "weekly": {
+            "type": "object",
+            "nullable": true,
+            "minimum": 100
+          },
+          "monthly": {
+            "type": "object",
+            "nullable": true,
+            "minimum": 100
+          }
+        }
+      },
+      "StartBreakDto": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "number",
+            "enum": [
+              1,
+              7,
+              30,
+              90
+            ],
+            "description": "How many days to stop bidding for"
+          }
+        },
+        "required": [
+          "days"
+        ]
+      },
+      "SelfExcludeDto": {
+        "type": "object",
+        "properties": {
+          "months": {
+            "type": "number",
+            "enum": [
+              6,
+              12
+            ],
+            "nullable": true,
+            "description": "Six months, twelve, or null for no end date"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "months",
+          "password"
         ]
       },
       "PlaceBidsDto": {
