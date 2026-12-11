@@ -136,20 +136,26 @@ describe('JobsService (B4, grows in B14)', () => {
   });
 
   describe('the registry', () => {
-    it('knows the auction handlers the module registered at startup', () => {
+    it('knows the handlers the feature modules registered at startup', () => {
       expect(jobs.registeredTypes()).toEqual(
-        expect.arrayContaining([JobType.AUCTION_OPEN, JobType.AUCTION_CLOSE]),
+        expect.arrayContaining([
+          JobType.AUCTION_OPEN,
+          JobType.AUCTION_CLOSE,
+          JobType.PAYMENT_EXPIRE,
+          JobType.PAYMENT_REFUND,
+        ]),
       );
     });
 
     it('has no handler for the sections that are not built yet', () => {
+      // `auction.result` is queued by B4's publish and run by B7.
       expect(jobs.handlerFor(JobType.AUCTION_RESULT)).toBeUndefined();
-      expect(jobs.handlerFor(JobType.PAYMENT_REFUND)).toBeUndefined();
     });
 
-    it('lists the auction sweeper as a recurring task', () => {
+    it('lists the sweepers and reconcilers as recurring tasks', () => {
       const keys = jobs.recurringTasks().map((task) => task.key);
       expect(keys).toContain('auction.sweeper.lastRun');
+      expect(keys).toContain('payments.reconcile.lastRun');
     });
   });
 

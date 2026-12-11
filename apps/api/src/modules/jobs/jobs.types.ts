@@ -33,6 +33,7 @@ export const JobType = {
   AUCTION_OPEN: 'auction.open',
   AUCTION_CLOSE: 'auction.close',
   AUCTION_RESULT: 'auction.result',
+  PAYMENT_EXPIRE: 'payment.expire',
   PAYMENT_REFUND: 'payment.refund',
 } as const;
 export type JobType = (typeof JobType)[keyof typeof JobType];

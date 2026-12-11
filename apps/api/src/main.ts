@@ -11,13 +11,15 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { API_PREFIX, BODY_LIMIT } from './common/api.constants';
 import { AppConfigService } from './config';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ApiError } from './common/errors/api-error';
 import { ErrorCode } from '@qedami/shared';
 
-export const API_PREFIX = 'api/v1';
-export const BODY_LIMIT = '100kb';
+// Defined in common/ so feature modules can read the prefix without importing this
+// entry point; re-exported here because tests and scripts have always read it here.
+export { API_PREFIX, BODY_LIMIT } from './common/api.constants';
 
 export async function createApp(): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

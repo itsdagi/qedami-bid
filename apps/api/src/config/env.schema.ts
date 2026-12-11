@@ -82,6 +82,9 @@ export const envSchema = z
     PAYMENT_PROVIDERS: csv('MOCK').pipe(z.array(z.enum(PROVIDERS)).min(1)),
     CHAPA_SECRET_KEY: z.string().optional(),
     CHAPA_WEBHOOK_SECRET: z.string().optional(),
+    CHAPA_BASE_URL: z.string().url().default('https://api.chapa.co/v1'),
+    /** How long a checkout stays open. Shortened when the auction closes sooner. */
+    PAYMENT_WINDOW_MINUTES: intFromEnv(15, 1),
 
     // SMS
     SMS_PROVIDER: z.enum(['console', 'http']).default('console'),

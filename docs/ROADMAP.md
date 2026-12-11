@@ -9,7 +9,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B2 | Accounts and authentication | Phone OTP register, login, refresh rotation, CSRF, cookies, console SMS | B1 | ✅ 2026-12-09 |
 | B3 | Profile, age, account status | `/me`, password/phone change, close account, `EligibilityService.canBid` | B2 | ✅ 2026-12-10 |
 | B4 | Auctions and lifecycle | Admin CRUD + publish/cancel, timed state machine, public list and detail | B1, B2 | ✅ 2026-12-10 |
-| B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ☐ |
+| B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ✅ 2026-12-11 |
 | B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ☐ |
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ☐ |
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ☐ |
@@ -244,6 +244,97 @@ Carried forward from B4:
 - Broadcasting `auction:opened` and `auction:closed` is listed as a side effect in the
   spec's lifecycle table. There is no transport for it yet — B8's polling endpoints and
   B11's notifications are where it surfaces.
+
+## B5 — done (2026-12-11)
+
+All eight acceptance criteria pass; 494 tests green (`pnpm test`: 468 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| The same webhook three times confirms the bids once and sends one notification | `test/e2e/payments-webhook.spec.ts` ("however many times the same webhook arrives") |
+| A webhook with a bad signature returns 401 and changes nothing | `test/e2e/payments-webhook.spec.ts`, `src/modules/payments/providers/chapa.provider.spec.ts` |
+| A webhook saying "paid" while verify says "pending" changes nothing | `test/e2e/payments-webhook.spec.ts` |
+| An amount mismatch marks the payment `FAILED` and leaves bids unconfirmed | `test/e2e/payments-verify.spec.ts` |
+| `paidAt` one second after `closesAt` makes the bids `LATE` and queues a refund | `test/e2e/payments-verify.spec.ts` |
+| When the expiry job runs and the provider says paid, the bids are confirmed | `test/e2e/payments-jobs.spec.ts` ("paid after all") |
+| With webhooks off, reconciliation confirms a paid payment within five minutes | `test/e2e/payments-jobs.spec.ts` ("whose webhook never arrived") |
+| The mock-pay route returns 404 in production | `src/modules/payments/mock-pay.controller.spec.ts` |
+
+Endpoints: `GET /payments/:id` (owner), `POST /payments/webhooks/:provider`,
+`GET /payments/return/:provider`, and `GET|POST /mock-pay/:txRef` outside production.
+`PaymentsService.createEntryFeePayment` has no route of its own yet — B6's
+`POST /auctions/:id/bids` is its first caller.
+
+Providers: `MockProvider` (the `/mock-pay` page, plus `setResult` for tests) and
+`ChapaProvider` (hosted checkout, verify, HMAC-SHA256 callbacks). Telebirr and CBE Birr
+are reached through Chapa, so `PAYMENT_PROVIDERS` listing either of them only warns:
+a direct provider for each can be added behind the same interface later.
+
+Also proven: a checkout never outlives its auction (`expiresAt = min(now + window,
+closesAt)`); a provider that cannot be reached leaves a `FAILED` payment with its
+amounts freed and a 502 for the caller, not a charge nobody can account for; a repeated
+`Idempotency-Key` returns the first checkout and creates nothing; two amounts the user
+already holds are refused by the partial unique index as `BID_DUPLICATE_AMOUNT`; a
+stranger asking for someone else's payment gets 404, not 403; the live counters are
+exact under two simultaneous confirmations of the same amount; and a cancelled auction's
+refund jobs — queued by B4 — are run end to end by one cron pass.
+
+Decisions taken in B5:
+
+- **The verify call is the only thing that can make a payment `PAID`.** A callback is
+  filed as a `PaymentEvent` and then does nothing but trigger a verify. That is what
+  makes a forged or replayed callback harmless.
+- `applyVerifiedStatus` locks the payment row with `SELECT … FOR UPDATE` and then reads
+  it through Prisma. Raw SQL only takes the lock, because Prisma's own reader is what
+  maps the timestamp columns correctly (see the carried-forward note from B4).
+- The **live counters B8 serves are written inside this transaction**, as the spec's B8
+  section asks. That is one upsert per amount plus one for the auction totals;
+  `rebuild`, the feedback statuses and the polling endpoints remain B8's. Writing them
+  anywhere else would mean a count that can disagree with the bids.
+- Money that arrives for bids that are no longer live goes back, whatever the reason:
+  past the close, a cancelled auction, or an expired checkout the wallet settled
+  afterwards. The payment becomes `REFUND_PENDING` and a refund job is queued, keyed by
+  payment so it cannot pay twice.
+- A provider that reports `FAILED` expires the bids as well as failing the payment, and
+  so does an amount mismatch. The bid never counted, and holding the amount would stop
+  the bidder from using it again.
+- An unknown `tx_ref` is answered 200, not 404: retries cannot conjure a payment we have
+  no record of, and a provider that keeps retrying tells us nothing new. It is logged.
+- A verify that throws during a webhook answers 502 so the provider retries;
+  reconciliation would catch it within five minutes in any case.
+- `txRef` is `LUB-` plus a UUID v7 with the dashes removed rather than a ULID: same
+  sortable-by-time property, and no new dependency for a 36-character string.
+- The internal events (`bids.confirmed`, `bids.late`) are in-process only. B11 will
+  subscribe or convert them to jobs; nothing in the game rules may depend on a listener
+  having run, because the cron process never hears the web process's events.
+- `PAYMENT_WINDOW_MINUTES` (default 15) is configurable; the spec fixes 15 minutes, but
+  an operator fighting a slow wallet should not have to redeploy code.
+- `test/setup-env.ts` now carries the test suite's own environment defaults. `.env.test`
+  is not in the repository, and B5's tests need the Chapa settings, so without this a
+  fresh clone would have run them against a different configuration and failed. The
+  local file still wins where it exists; `pnpm --filter api test` needs only a local
+  Postgres.
+
+Carried forward from B5:
+
+- **Chapa has no public refund API**, so `ChapaProvider.refund` is deliberately absent
+  and a Chapa payment stays `REFUND_PENDING`. B12's admin refunds queue is where a
+  manual reference gets recorded; until then those payments sit in that status.
+- `ChapaProvider` has never spoken to the real Chapa. Its request shape, status words
+  and signature header come from the spec and the published docs, and its unit tests use
+  a stubbed `fetch`. The first sandbox call against the real API is a B15 task, and
+  `CHAPA_BASE_URL` exists so that can be pointed at the sandbox.
+- `WINNER_ORDER` payments verify and become `PAID` correctly but settle nothing further;
+  B9 adds what an order does when its payment lands.
+- `POST /payments/:id/cancel` belongs to B6, which also wires the `Idempotency-Key`
+  header into `createEntryFeePayment`.
+- Nothing yet reads `SpendingLimit` (B10) or writes a `Notification` row (B11): a
+  confirmed payment emits an event with nobody listening.
+- The B4 timestamp note still stands: this database's columns are
+  `timestamp without time zone` and its session timezone is `Africa/Addis_Ababa`.
+  Measured in B5: Prisma's `pg` adapter passes and reads `Date` parameters as UTC in raw
+  SQL too, so a `Clock`-derived parameter is safe. Only a literal `now()` inside SQL is
+  not, which is why none of this code uses one.
 
 ## Phases (matching the frontend spec)
 

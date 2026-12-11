@@ -146,3 +146,13 @@ export const FINAL_PAYMENT_STATUSES: PaymentStatus[] = [
   PaymentStatus.EXPIRED,
   PaymentStatus.REFUNDED,
 ];
+
+/**
+ * Statuses `applyVerifiedStatus` has already dealt with, so a repeated webhook or a
+ * reconciliation pass changes nothing. `REFUND_PENDING` belongs here even though it is
+ * not final: the money arrived and is already on its way back.
+ */
+export const SETTLED_PAYMENT_STATUSES: PaymentStatus[] = [
+  ...FINAL_PAYMENT_STATUSES,
+  PaymentStatus.REFUND_PENDING,
+];
