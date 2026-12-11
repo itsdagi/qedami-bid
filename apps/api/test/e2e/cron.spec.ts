@@ -7,7 +7,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { createTestApp, closeApp } from '../utils/test-app';
 import { PrismaService } from '../../src/infra/prisma.service';
 import { JobRunner } from '../../src/modules/jobs/job-runner.service';
-import { SystemStateKey } from '../../src/modules/jobs/jobs.constants';
+import { JobsService } from '../../src/modules/jobs/jobs.service';
+import { CRON_LOCK_SECONDS, SystemStateKey } from '../../src/modules/jobs/jobs.constants';
+import { AppConfigService } from '../../src/config';
+import { Clock } from '../../src/common/clock';
+import { DomainEvents } from '../../src/common/domain-events';
 
 const run = promisify(execFile);
 const apiRoot = resolve(__dirname, '../..');
@@ -59,9 +63,35 @@ describe('cron entry point (B1)', () => {
   });
 
   it('only one of two overlapping runners works; the other exits at once', async () => {
-    // Separate connections, as two cPanel cron processes would have.
-    const [a, b] = await Promise.all([runner.runOnce(), secondRunner(prisma)]);
-    expect([a.lockAcquired, b].filter(Boolean).length).toBeGreaterThanOrEqual(1);
+    // Two runners, as two cPanel cron processes would be.
+    const other = secondRunner(app);
+
+    const [a, b] = await Promise.all([runner.runOnce(), other.runOnce()]);
+
+    expect([a.lockAcquired, b.lockAcquired].filter(Boolean)).toHaveLength(1);
+  });
+
+  it('lets the next minute in once an abandoned lock has expired', async () => {
+    // A runner killed mid-pass leaves the lock held; the lease is what frees it.
+    const other = secondRunner(app);
+    expect((await other.runOnce()).lockAcquired).toBe(true);
+
+    await prisma.systemState.update({
+      where: { key: SystemStateKey.CRON_LOCK },
+      data: { value: { holder: 'killed-runner', until: new Date(Date.now() + 60_000).toISOString() } },
+    });
+    expect((await runner.runOnce()).lockAcquired).toBe(false);
+
+    await prisma.systemState.update({
+      where: { key: SystemStateKey.CRON_LOCK },
+      data: {
+        value: {
+          holder: 'killed-runner',
+          until: new Date(Date.now() - CRON_LOCK_SECONDS * 1000).toISOString(),
+        },
+      },
+    });
+    expect((await runner.runOnce()).lockAcquired).toBe(true);
   });
 
   it('node dist/cron.js writes the heartbeat and exits within 5 seconds', async () => {
@@ -89,14 +119,16 @@ describe('cron entry point (B1)', () => {
 });
 
 /**
- * A second runner on its own Postgres session: `pg_try_advisory_lock` is per session,
- * so this is the only honest way to prove two cron processes cannot overlap.
+ * A second runner, as a second cron process would be. The lock is a row rather than a
+ * session-level advisory lock, so two runners in one process compete for it exactly as
+ * two processes would.
  */
-async function secondRunner(prisma: PrismaService): Promise<boolean> {
-  const rows = await prisma.$queryRaw<{ locked: boolean }[]>`
-    SELECT pg_try_advisory_lock(714250001::bigint) AS locked
-  `;
-  const locked = rows[0]?.locked === true;
-  if (locked) await prisma.$queryRaw`SELECT pg_advisory_unlock(714250001::bigint)`;
-  return locked;
+function secondRunner(app: NestExpressApplication): JobRunner {
+  return new JobRunner(
+    app.get(PrismaService),
+    app.get(JobsService),
+    app.get(AppConfigService),
+    app.get(Clock),
+    app.get(DomainEvents),
+  );
 }

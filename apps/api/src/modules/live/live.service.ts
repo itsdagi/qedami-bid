@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { Auction } from '@prisma/client';
-import { AuctionStatus, PaymentPurpose, PaymentStatus } from '@qedami/shared';
+import {
+  AuctionStatus,
+  NotificationChannel,
+  PaymentPurpose,
+  PaymentStatus,
+} from '@qedami/shared';
 import { Clock } from '../../common/clock';
 import { weakEtag } from '../../common/etag';
 import { ApiError } from '../../common/errors/api-error';
@@ -71,8 +76,11 @@ export class LiveService {
 
   async summary(userId: string): Promise<Polled<SummaryView>> {
     const [unreadNotifications, pendingPayments, order, eligibility] = await Promise.all([
-      // B11 writes these rows; the count is simply zero until then.
-      this.prisma.notification.count({ where: { userId, readAt: null } }),
+      // The badge counts the in-app inbox. An SMS has no "read" to report: it was
+      // delivered to a phone, and a row that can never be read would stick there.
+      this.prisma.notification.count({
+        where: { userId, channel: NotificationChannel.IN_APP, readAt: null },
+      }),
       this.prisma.payment.count({
         where: {
           userId,

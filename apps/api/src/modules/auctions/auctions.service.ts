@@ -35,6 +35,9 @@ export interface ActorContext {
   ip?: string | null;
 }
 
+/** How long before an auction closes its bidders are warned (B11). */
+export const CLOSING_SOON_HOURS_BEFORE = 1;
+
 @Injectable()
 export class AuctionsService {
   private readonly logger = new Logger(AuctionsService.name);
@@ -244,7 +247,12 @@ export class AuctionsService {
       throw new ApiError(ErrorCode.AUCTION_NOT_OPEN, 'That auction changed while you were asking');
     }
 
-    for (const type of [JobType.AUCTION_OPEN, JobType.AUCTION_CLOSE, JobType.AUCTION_RESULT]) {
+    for (const type of [
+      JobType.AUCTION_OPEN,
+      JobType.AUCTION_CLOSING_SOON,
+      JobType.AUCTION_CLOSE,
+      JobType.AUCTION_RESULT,
+    ]) {
       await this.jobs.cancel(uniqueKeyFor(type, id));
     }
 
@@ -282,6 +290,7 @@ export class AuctionsService {
   private async scheduleLifecycleJobs(auction: Auction): Promise<void> {
     const plan = [
       { type: JobType.AUCTION_OPEN, runAt: auction.startsAt },
+      { type: JobType.AUCTION_CLOSING_SOON, runAt: closingSoonAt(auction) },
       { type: JobType.AUCTION_CLOSE, runAt: auction.closesAt },
       { type: JobType.AUCTION_RESULT, runAt: auction.resultsAt },
     ];
@@ -301,6 +310,11 @@ export class AuctionsService {
 
     const moves = [
       { type: JobType.AUCTION_OPEN, from: before.startsAt, to: after.startsAt },
+      {
+        type: JobType.AUCTION_CLOSING_SOON,
+        from: closingSoonAt(before),
+        to: closingSoonAt(after),
+      },
       { type: JobType.AUCTION_CLOSE, from: before.closesAt, to: after.closesAt },
       { type: JobType.AUCTION_RESULT, from: before.resultsAt, to: after.resultsAt },
     ];
@@ -560,4 +574,12 @@ function publishRefused(problems: FieldProblem[]): ApiError {
 
 function pick(source: Record<string, unknown>, fields: string[]): Record<string, unknown> {
   return Object.fromEntries(fields.filter((f) => f in source).map((f) => [f, source[f]]));
+}
+
+/**
+ * When the hour's warning goes out: `closesAt − 1 h`. B11 sends it; the time is
+ * scheduled here with the rest of the lifecycle, so moving a close moves the warning.
+ */
+export function closingSoonAt(auction: Pick<Auction, 'closesAt'>): Date {
+  return new Date(auction.closesAt.getTime() - CLOSING_SOON_HOURS_BEFORE * 3_600_000);
 }

@@ -1518,7 +1518,10 @@ it. This section adds the full catalogue, monitoring and the admin job list.
 
 ### Runner (`JobRunner.runOnce()`, called by `cron.ts`)
 
-1. Take `pg_try_advisory_lock(<runner lock id>)`. If another run still holds it, exit at once.
+1. Take the runner lock. If another run still holds it, exit at once.
+   <!-- changed 2026-12-11: a `SystemState` lease row, not `pg_try_advisory_lock`,
+        which leaks under Prisma's connection pool — see ROADMAP
+        "The cron lock became a lease" -->
 2. Write the heartbeat to `SystemState` (`cron.heartbeat`).
 3. Reset stuck jobs: `RUNNING` with `lockedAt` older than 10 minutes go back to `PENDING`.
 4. Run due recurring tasks, using `SystemState` to remember when each last ran.

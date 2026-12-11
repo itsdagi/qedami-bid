@@ -260,6 +260,14 @@ export class OrdersService {
       return row;
     });
 
+    if (status === 'SHIPPED') {
+      this.events.emit(DomainEvent.ORDER_SHIPPED, {
+        orderId,
+        auctionId: order.auctionId,
+        userId: order.userId,
+      });
+    }
+
     return toOrderView(updated);
   }
 
@@ -283,6 +291,12 @@ export class OrdersService {
 
     const forfeited = await this.forfeit(order);
     if (!forfeited) return { orderId, outcome: 'ALREADY_SETTLED' };
+
+    this.events.emit(DomainEvent.ORDER_FORFEITED, {
+      orderId,
+      auctionId: order.auctionId,
+      userId: order.userId,
+    });
 
     return this.passItOn(order);
   }

@@ -15,7 +15,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ✅ 2026-12-11 |
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ✅ 2026-12-11 |
 | B10 | Responsible participation | Spending limits (weekly, monthly), 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ✅ 2026-12-11 |
-| B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ☐ |
+| B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ✅ 2026-12-11 |
 | B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ☐ |
 | B13 | Security and anti-fraud | Postgres rate limits, fraud signals, security checklist | B2–B12 | ☐ |
 | B14 | Background jobs on cron | `JobsService`, `JobRunner`, advisory lock, job catalogue, admin job list | B1 (early), all | ☐ |
@@ -726,6 +726,115 @@ Carried forward from B10:
 - The frontend spec (F1–F15, not yet imported) may still describe a daily cap. Whatever
   reads `GET /me/limits` must take the periods from the response rather than assume
   three.
+
+## B11 — done (2026-12-11)
+
+All four acceptance criteria pass; 805 tests green (`pnpm test`: 779 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| A user with `language = am` receives Amharic text | `test/e2e/notifications.spec.ts` |
+| An SMS gateway outage does not fail the payment webhook that triggered `BIDS_CONFIRMED` | `test/e2e/notifications.spec.ts` |
+| A notice at 23:00 is in-app at once; nothing goes by SMS until 07:00 | `test/e2e/notifications.spec.ts` |
+| `unread-count` drops after `read-all` | `test/e2e/notifications.spec.ts` |
+
+Endpoints: `GET /me/notifications?cursor=`, `GET /me/notifications/unread-count`,
+`POST /me/notifications/:id/read`, `POST /me/notifications/read-all`. The badge the
+frontend polls — `unreadNotifications` in `GET /me/summary` (B8) — now has something
+behind it.
+
+One call does the work: `notify(userId, template, data)` reads the channels from the
+catalogue in `templates/catalogue.ts`, renders in the language the user reads, writes a
+`Notification` row per channel, and queues a `notification.send` job for each SMS. In-app
+rows are written `SENT`: writing one *is* the delivery. SMS rows are `QUEUED` and leave on
+a cron pass, with three attempts on B1's backoff before the row is marked `FAILED`.
+
+Fifteen templates in Amharic and English: the thirteen the specification lists plus the
+two security notices B3 left here (`PHONE_CHANGED`, `PASSWORD_CHANGED`). Every Amharic SMS
+fits one 70-character UCS-2 part — the longest is `ORDER_SHIPPED` at 57 — and
+`templates/catalogue.spec.ts` measures all of them rather than trusting the eye, so a
+future edit that spills into a second part fails the suite.
+
+Also proven: the inbox lists in-app messages only, so an SMS can never stick in the badge;
+the cursor pages; one user cannot read or even confirm the existence of another's message;
+the text follows the language the user reads *now*, not the one they read when the row was
+written, because nothing but the template name and its data is stored; a closing-soon
+notice goes only to bidders who actually paid, never for an auction already closed, and
+never to somebody on a break; a winner reminder says how many hours are left and is silent
+once the order is paid; and a payment webhook settles to `REFUNDED` while the gateway is
+down and the message itself ends `FAILED`.
+
+Decisions taken in B11:
+
+- **The message text is rendered on the way out, not stored.** `Notification` keeps the
+  template name and its data, and `toNotificationView` renders at read time. A user who
+  switches to Amharic sees their whole history in Amharic, and a wording fix reaches old
+  messages. The cost is that a template can never be deleted while rows reference it.
+- **An OTP is never written to a `Notification` row.** Templates marked `immediate` —
+  `OTP`, `ALREADY_REGISTERED`, `PHONE_CHANGED` — are sent inside the request that caused
+  them, and `notify()` throws if asked to queue one. A code sitting in a database column
+  is a code waiting to leak, and `PHONE_CHANGED` has a second reason: it is addressed to
+  the number the account is leaving, while `notify()` addresses a user, whose number is
+  the new one by then.
+- **Quiet hours are a `runAt`, not a sleeping sender.** A held SMS is queued with
+  `sendAt` = 07:00 Addis, and its job carries the same time. Nothing polls, and the row
+  says plainly when it will go. Urgent templates — OTP, winner messages, the
+  self-exclusion confirmation, the security notices — carry `urgent: true` and ignore the
+  window.
+- **Only `AUCTION_CLOSING_SOON` is marked `invitesBidding`,** and that is the one template
+  an excluded user does not receive. B10 carried forward "marketing notifications must
+  stop while a user is excluded"; the flag is where that lives, and everything else — a
+  refund, a shipment, a forfeiture — is news they are owed whatever their exclusion says.
+- **`NotificationsService` reads exclusions through `common/exclusion-window.ts`,** not
+  through `LimitsModule`. The limits module imports notification templates, so importing
+  it back would close a cycle. The predicate now has one home and three callers.
+- **`DomainEvents` can be awaited.** Listeners are still fire-and-forget for the request
+  that published the event — a notification must never fail a payment — but the emitter
+  now tracks their promises and `settled()` drains them. The cron process awaits it before
+  exiting, so a result published by a job is never lost to `process.exit`.
+- The console provider stays the default outside production, and `SMS_PROVIDER=http`
+  selects `HttpSmsProvider` (`SMS_BASE_URL`, `SMS_SEND_PATH`, `SMS_API_KEY`,
+  `SMS_SENDER_ID`). It refuses to start without a key, times out at 15 seconds, and its
+  errors carry neither the message body nor more than `+2519****4567` of the number.
+- `AUCTION_CLOSING_SOON` is scheduled as a lifecycle job an hour before the close, beside
+  `auction.open` and `auction.close`, so moving or cancelling an auction moves or cancels
+  the notice with it.
+
+### The cron lock became a lease (2026-12-11)
+
+B7 flagged that a session-level `pg_try_advisory_lock` is unsafe under Prisma's connection
+pool; B11 is where it bit. Adding `await events.settled()` to the end of a cron pass put a
+query between taking the lock and releasing it, the release went out on a different pooled
+connection, and the lock stayed held for the life of the process — two full-suite runs in
+five failed with `lockAcquired: false`, and `pg_locks` named a different connection of the
+same process as the holder.
+
+The lock is now a row in `SystemState` under `cron.lock`, holding "who has it and until
+when", taken with one conditional upsert: the runner that writes its own id into the row
+has the pass, everybody else finds a live lease there and exits. A row has no connection
+affinity, and the lease expires after `CRON_LOCK_SECONDS` (120), so a runner killed
+mid-pass delays the next minute instead of blocking the queue forever —
+`test/e2e/cron.spec.ts` races two runners for it and proves exactly one wins, then
+abandons a lease and watches the next runner take over once it has expired. `results.service.ts`
+keeps its `pg_try_advisory_xact_lock`: a transaction-scoped lock is released with the
+transaction, on the same connection, and is not affected.
+
+Carried forward from B11:
+
+- **A manual refund tells nobody yet.** `REFUND_COMPLETED` is sent off
+  `payment.refunded`, which `refund()` publishes once the gateway has returned the money.
+  A refund the gateway cannot do sits in `REFUND_PENDING` for B12's admin refunds queue,
+  and whatever records the manual reference there must publish the same event, or the
+  user hears nothing.
+- **`WINNER_REMINDER` goes by SMS only,** as the specification's table says. If a reminder
+  should also sit in the inbox, add `IN_APP` to its catalogue entry; nothing else changes.
+- **Delivery receipts are not read.** `HttpSmsProvider` treats a 2xx as sent. Gateways
+  report later whether the handset actually received it; a webhook for that is B14 work.
+- **Nobody can turn a notification off.** There are no per-user channel preferences, which
+  the specification does not ask for; if they arrive, the catalogue is where a preference
+  would be applied.
+- **The quiet window is hard-coded 22:00–07:00 Addis.** It is a product rule, not a
+  deployment setting, so it lives in `quiet-hours.ts` rather than the environment.
 
 ## Phases (matching the frontend spec)
 

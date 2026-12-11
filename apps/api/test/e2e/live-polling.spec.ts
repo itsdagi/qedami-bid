@@ -299,10 +299,12 @@ describe('polling endpoints (B8)', () => {
         auctionId: auction.id,
         amountsSantim: [137],
       });
+      // Earlier cases settle auctions, which now really does notify this bidder.
+      await prisma.notification.deleteMany({ where: { userId: bidder.userId } });
       await prisma.notification.createMany({
         data: [
-          { userId: bidder.userId, channel: 'IN_APP', template: 'BID_CONFIRMED', data: {} },
-          { userId: bidder.userId, channel: 'IN_APP', template: 'BID_CONFIRMED', data: {} },
+          { userId: bidder.userId, channel: 'IN_APP', template: 'BIDS_CONFIRMED', data: {} },
+          { userId: bidder.userId, channel: 'IN_APP', template: 'BIDS_CONFIRMED', data: {} },
         ],
       });
 

@@ -238,7 +238,7 @@ describe('phone change (B3)', () => {
       expect(response.body.error.code).toBe('OTP_INVALID');
     });
 
-    it('texts only the new number, never the one being left behind', async () => {
+    it('tells the number being left behind, and sends no code to it', async () => {
       const session = await signUp(app, prisma, { phone: '0934200007' });
       const newPhone = '0934300007';
       const code = await phoneChangeCode(app, prisma, session, newPhone);
@@ -252,9 +252,14 @@ describe('phone change (B3)', () => {
         password: STRONG_PASSWORD,
       }).expect(200);
 
-      // B11 adds a "your number changed" notice; until then neither number is texted
-      // on confirmation — the code sent to the new number was the whole conversation.
-      expect(() => lastSmsFor(app, '+251934200007')).toThrow(/No SMS/);
+      // B11's security notice goes to the number we are leaving: a hijacked account
+      // still raises the alarm somewhere its owner can see. It carries the new number
+      // and no code — the code only ever went to the number being proved.
+      const notice = lastSmsFor(app, '+251934200007');
+      expect(notice).toContain('+251934300007');
+      expect(notice).not.toMatch(/\b\d{6}\b/);
+
+      // Nothing further to the new number; its code was the whole conversation.
       expect(() => lastSmsFor(app, '+251934300007')).toThrow(/No SMS/);
     });
 

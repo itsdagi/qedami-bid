@@ -1,10 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { Prisma, type Job } from '@prisma/client';
 import { Clock } from '../../common/clock';
+import { DomainEvents } from '../../common/domain-events';
 import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma.service';
 import { JobsService, STUCK_JOB_MINUTES } from './jobs.service';
-import { CRON_RUNNER_LOCK_ID, SystemStateKey } from './jobs.constants';
+import { CRON_LOCK_SECONDS, SystemStateKey } from './jobs.constants';
 
 export interface CronRunSummary {
   startedAt: string;
@@ -22,10 +24,10 @@ export interface CronRunSummary {
 export const JOB_BATCH_SIZE = 10;
 
 /**
- * The cron entry point calls `runOnce()` every minute. One pass: take the advisory
- * lock so two runners never overlap, write the heartbeat, hand back jobs whose runner
- * died, run the due recurring tasks, then claim and run due jobs until the minute is
- * nearly up. The process then exits — nothing stays resident on shared hosting.
+ * The cron entry point calls `runOnce()` every minute. One pass: take the lock so two
+ * runners never overlap, write the heartbeat, hand back jobs whose runner died, run the
+ * due recurring tasks, then claim and run due jobs until the minute is nearly up. The
+ * process then exits — nothing stays resident on shared hosting.
  *
  * B1 built the lock and the heartbeat; B4 added the rest so auctions can open and
  * close on time. B14 adds the full catalogue, monitoring and the admin job list.
@@ -34,11 +36,15 @@ export const JOB_BATCH_SIZE = 10;
 export class JobRunner {
   private readonly logger = new Logger(JobRunner.name);
 
+  /** Set while this runner holds the lock, so only it can hand the lock back. */
+  private lockHolder: string | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jobs: JobsService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
+    private readonly events: DomainEvents,
   ) {}
 
   async runOnce(): Promise<CronRunSummary> {
@@ -65,6 +71,14 @@ export class JobRunner {
       });
     } finally {
       await this.unlock();
+
+      /*
+       * A job that published an event — a result, a forfeit — leaves a notification
+       * listener still running, and the cron process is about to exit, so wait for the
+       * row to be written. After the unlock: the listeners no longer need the lock, and
+       * holding it while they drain would eat into the next minute for nothing.
+       */
+      await this.events.settled();
     }
   }
 
@@ -207,16 +221,62 @@ export class JobRunner {
 
   // --- plumbing -------------------------------------------------------------
 
-  /** Session-level advisory lock; released explicitly in `finally`. */
+  /**
+   * Only one pass at a time, however many copies cPanel starts. The lock is a row in
+   * `SystemState` holding "who has it and until when", taken with one conditional
+   * upsert: the runner that writes its own id into the row has it, and everybody else
+   * finds somebody else's id there and exits.
+   *
+   * This used to be a session-level `pg_try_advisory_lock`, which looked neater and was
+   * wrong: Prisma hands out pooled connections, and `pg_advisory_unlock` only works on
+   * the connection that took the lock. Any query between the two could move the release
+   * to a different connection and leave the lock held for the life of the process. It
+   * survived in production because the cron process exits every minute, but inside one
+   * long-lived process — the test suite, or the API — a leaked lock stopped every later
+   * pass. A lease in a row has no connection affinity, and it expires, so a runner
+   * killed mid-pass does not block the next minute for longer than `CRON_LOCK_SECONDS`.
+   */
   private async tryLock(): Promise<boolean> {
-    const rows = await this.prisma.$queryRaw<{ locked: boolean }[]>`
-      SELECT pg_try_advisory_lock(${CRON_RUNNER_LOCK_ID}::bigint) AS locked
+    const now = this.clock.now();
+    const holder = `${process.pid}:${randomUUID()}`;
+    const value = JSON.stringify({
+      holder,
+      until: new Date(now.getTime() + CRON_LOCK_SECONDS * 1000).toISOString(),
+    });
+
+    // The ISO strings are compared as `timestamptz`, never against SQL's own `now()`,
+    // whose answer depends on the session's timezone.
+    const rows = await this.prisma.$queryRaw<{ holder: string }[]>`
+      INSERT INTO "SystemState" ("key", "value", "updatedAt")
+      VALUES (${SystemStateKey.CRON_LOCK}, ${value}::jsonb, ${now})
+      ON CONFLICT ("key") DO UPDATE
+        SET "value" = EXCLUDED."value", "updatedAt" = EXCLUDED."updatedAt"
+        WHERE ("SystemState"."value"->>'until')::timestamptz <= ${now.toISOString()}::timestamptz
+      RETURNING "value"->>'holder' AS holder
     `;
-    return rows[0]?.locked === true;
+
+    const mine = rows[0]?.holder === holder;
+    if (mine) this.lockHolder = holder;
+    return mine;
   }
 
+  /** Hand the lock back, but only if it is still ours: a lease can expire mid-pass. */
   private async unlock(): Promise<void> {
-    await this.prisma.$queryRaw`SELECT pg_advisory_unlock(${CRON_RUNNER_LOCK_ID}::bigint)`;
+    if (!this.lockHolder) return;
+
+    const holder = this.lockHolder;
+    this.lockHolder = null;
+
+    await this.prisma.$executeRaw`
+      UPDATE "SystemState"
+      SET "value" = jsonb_build_object(
+            'holder', ${holder}::text,
+            'until', ${this.clock.isoNow()}::text
+          ),
+          "updatedAt" = ${this.clock.now()}
+      WHERE "key" = ${SystemStateKey.CRON_LOCK}
+        AND "value"->>'holder' = ${holder}
+    `;
   }
 
   async writeHeartbeat(): Promise<Date> {

@@ -109,6 +109,23 @@ export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
 export const LimitPeriod = { WEEKLY: 'WEEKLY', MONTHLY: 'MONTHLY' } as const;
 export type LimitPeriod = (typeof LimitPeriod)[keyof typeof LimitPeriod];
 
+/** Where a notification is delivered. Stored as text on `Notification.channel`. */
+export const NotificationChannel = { SMS: 'SMS', IN_APP: 'IN_APP' } as const;
+export type NotificationChannel =
+  (typeof NotificationChannel)[keyof typeof NotificationChannel];
+
+/**
+ * `Notification.status`. An in-app row is `SENT` the moment it is written — being
+ * there is the delivery; an SMS row waits `QUEUED` until the gateway takes it.
+ */
+export const NotificationStatus = {
+  QUEUED: 'QUEUED',
+  SENT: 'SENT',
+  FAILED: 'FAILED',
+} as const;
+export type NotificationStatus =
+  (typeof NotificationStatus)[keyof typeof NotificationStatus];
+
 export const ExclusionType = { BREAK: 'BREAK', SELF_EXCLUSION: 'SELF_EXCLUSION' } as const;
 export type ExclusionType = (typeof ExclusionType)[keyof typeof ExclusionType];
 

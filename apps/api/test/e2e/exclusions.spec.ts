@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../../src/infra/prisma.service';
 import { ConsoleSmsProvider } from '../../src/modules/notifications/sms/console-sms.provider';
 import { AuditAction } from '../../src/modules/audit';
+import { JobRunner } from '../../src/modules/jobs';
 import { ExclusionsService } from '../../src/modules/limits';
 import { ResultsService } from '../../src/modules/results';
 import { createAuctionRow, createOpenAuction, createPaidBid } from '../factories/auctions';
@@ -36,6 +37,7 @@ describe('breaks and self-exclusion (B10)', () => {
   let prisma: PrismaService;
   let exclusions: ExclusionsService;
   let results: ResultsService;
+  let runner: JobRunner;
   let sms: ConsoleSmsProvider;
   let auction: Auction;
   let nextPhone = 1;
@@ -45,6 +47,7 @@ describe('breaks and self-exclusion (B10)', () => {
     prisma = app.get(PrismaService);
     exclusions = app.get(ExclusionsService);
     results = app.get(ResultsService);
+    runner = app.get(JobRunner);
     sms = app.get(ConsoleSmsProvider);
     await prisma.truncateAllTables();
   });
@@ -174,6 +177,8 @@ describe('breaks and self-exclusion (B10)', () => {
 
   describe('POST /me/self-exclusion', () => {
     it('closes the account to bidding and confirms it by SMS', async () => {
+      // B11 queues the confirmation rather than sending it inside the request, so a
+      // gateway that is down cannot make a self-exclusion look like it failed.
       const user = await newUser();
 
       const response = await asUser(app, user, 'post', `${API}/me/self-exclusion`, {
@@ -185,6 +190,8 @@ describe('breaks and self-exclusion (B10)', () => {
       expect(Date.parse(response.body.endsAt)).toBeGreaterThan(Date.now() + 179 * DAY);
 
       await bid(user, [137]).expect(403);
+
+      await runner.runOnce();
       expect(lastSmsFor(app, user.phone)).toMatch(/closed to bidding until/i);
 
       await prisma.auditLog.findFirstOrThrow({
@@ -201,6 +208,8 @@ describe('breaks and self-exclusion (B10)', () => {
       }).expect(201);
 
       expect(response.body.endsAt).toBeNull();
+
+      await runner.runOnce();
       expect(lastSmsFor(app, user.phone)).toMatch(/no end date/i);
     });
 

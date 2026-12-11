@@ -239,8 +239,8 @@ describe('auction lifecycle (B4)', () => {
 
     it('does not touch a job type nothing can run yet', async () => {
       const auction = await createAuctionRow(prisma, { status: 'CLOSED' });
-      // `notification.send` is in the catalogue but belongs to B11.
-      const future = 'notification.send';
+      // `cleanup` is in the catalogue but belongs to B13.
+      const future = 'cleanup';
       await prisma.job.create({
         data: {
           type: future,

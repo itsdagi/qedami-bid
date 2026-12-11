@@ -149,9 +149,9 @@ describe('JobsService (B4, grows in B14)', () => {
     });
 
     it('has no handler for the sections that are not built yet', () => {
-      // In the catalogue, but B11's: a job of this type waits instead of failing.
-      expect(jobs.handlerFor('notification.send')).toBeUndefined();
-      expect(jobs.registeredTypes()).not.toContain('notification.send');
+      // In the catalogue, but B13's: a job of this type waits instead of failing.
+      expect(jobs.handlerFor('cleanup')).toBeUndefined();
+      expect(jobs.registeredTypes()).not.toContain('cleanup');
     });
 
     it('lists the sweepers and reconcilers as recurring tasks', () => {
@@ -197,7 +197,7 @@ describe('JobsService (B4, grows in B14)', () => {
     });
   });
 
-  describe('the runner and the advisory lock', () => {
+  describe('the runner and the pass lock', () => {
     it('writes the heartbeat and reports what it did', async () => {
       const summary = await runner.runOnce();
 
@@ -213,7 +213,7 @@ describe('JobsService (B4, grows in B14)', () => {
         { auctionId: 'later' },
         { runAt: new Date(Date.now() + 60 * 60 * 1000) },
       );
-      await jobs.enqueue('notification.send', { auctionId: 'no-handler' });
+      await jobs.enqueue('cleanup', { auctionId: 'no-handler' });
 
       const claimed = await runner.claim(jobs.registeredTypes(), 10);
 

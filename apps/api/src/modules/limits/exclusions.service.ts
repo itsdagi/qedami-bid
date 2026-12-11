@@ -3,12 +3,13 @@ import type { SelfExclusion } from '@prisma/client';
 import { ErrorCode, ExclusionType, maskPhone } from '@qedami/shared';
 import { Clock } from '../../common/clock';
 import { ApiError } from '../../common/errors/api-error';
+import { activeExclusionWhere } from '../../common/exclusion-window';
 import { PrismaService } from '../../infra/prisma.service';
 import { AuditAction, AuditEntity, AuditService } from '../audit';
 import { PasswordService } from '../auth/password.service';
 import { SessionsService } from '../auth/sessions.service';
-import { SmsProvider } from '../notifications/sms/sms-provider';
-import { exclusionMessage } from '../notifications/templates';
+import { NotificationsService } from '../notifications/notifications.service';
+import { exclusionData } from '../notifications/templates';
 
 /** The break lengths a user may choose, in days. */
 export const BREAK_DAYS = [1, 7, 30, 90] as const;
@@ -44,7 +45,7 @@ export class ExclusionsService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
     private readonly passwords: PasswordService,
-    private readonly sms: SmsProvider,
+    private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
   ) {}
@@ -54,11 +55,7 @@ export class ExclusionsService {
     const now = this.clock.now();
 
     return this.prisma.selfExclusion.findFirst({
-      where: {
-        userId,
-        startsAt: { lte: now },
-        OR: [{ endsAt: null }, { endsAt: { gt: now } }],
-      },
+      where: activeExclusionWhere(userId, now),
       orderBy: { startsAt: 'desc' },
     });
   }
@@ -104,11 +101,11 @@ export class ExclusionsService {
     // Every other device is signed out; the one they are holding stays.
     const revoked = await this.sessions.revokeAllForUser(userId, sessionId);
 
-    await this.sms
-      .send(user.phone, exclusionMessage(user.language, endsAt))
+    // Queued, not sent here: the exclusion stands whether or not a gateway is up.
+    await this.notifications
+      .notify(userId, 'SELF_EXCLUSION_STARTED', exclusionData(endsAt))
       .catch((error: unknown) => {
-        // The exclusion stands whether or not the message got through.
-        this.logger.error({ err: error }, 'Could not send the self-exclusion confirmation');
+        this.logger.error({ err: error }, 'Could not queue the self-exclusion confirmation');
       });
 
     this.logger.log(

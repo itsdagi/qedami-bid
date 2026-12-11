@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { CanBidReason, ErrorCode, type Eligibility } from '@qedami/shared';
 import { ApiError } from '../../common/errors/api-error';
+import { activeExclusionWhere } from '../../common/exclusion-window';
 import { Clock } from '../../common/clock';
 import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma.service';
@@ -115,13 +116,8 @@ export class EligibilityService {
    * cannot forget it.
    */
   private async activeExclusion(userId: string) {
-    const now = this.clock.now();
     return this.prisma.selfExclusion.findFirst({
-      where: {
-        userId,
-        startsAt: { lte: now },
-        OR: [{ endsAt: null }, { endsAt: { gt: now } }],
-      },
+      where: activeExclusionWhere(userId, this.clock.now()),
       orderBy: { startsAt: 'desc' },
     });
   }

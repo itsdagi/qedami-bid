@@ -90,6 +90,9 @@ export const envSchema = z
     SMS_PROVIDER: z.enum(['console', 'http']).default('console'),
     SMS_API_KEY: z.string().optional(),
     SMS_SENDER_ID: z.string().default('QedamiBid'),
+    /** The gateway's API root. Which gateway is a launch decision, not a code change. */
+    SMS_BASE_URL: z.string().url().default('https://api.geezsms.com/api/v1'),
+    SMS_SEND_PATH: z.string().default('sms/send'),
 
     // Storage
     STORAGE_DRIVER: z.enum(['local', 'r2']).default('local'),

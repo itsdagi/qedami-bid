@@ -8,6 +8,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { OtpService, OTP_RESEND_SECONDS } from '../auth/otp.service';
 import { PasswordService } from '../auth/password.service';
 import { SessionsService } from '../auth/sessions.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SmsProvider } from '../notifications/sms/sms-provider';
 import { renderTemplate } from '../notifications/templates';
 import { EligibilityService } from './eligibility.service';
@@ -33,6 +34,7 @@ export class UsersService {
     private readonly otp: OtpService,
     private readonly sessions: SessionsService,
     private readonly sms: SmsProvider,
+    private readonly notifications: NotificationsService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
   ) {}
@@ -91,6 +93,9 @@ export class UsersService {
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
     const revokedSessions = await this.sessions.revokeAllForUser(userId, sessionId);
 
+    // Somebody whose password was changed without their knowing must hear about it.
+    await this.notifications.notify(userId, 'PASSWORD_CHANGED', undefined);
+
     return { ok: true, revokedSessions };
   }
 
@@ -135,6 +140,15 @@ export class UsersService {
         where: { id: userId },
         data: { phone: dto.newPhone, phoneVerifiedAt: this.clock.now() },
       });
+
+      // To the number we are leaving, so a hijacked account still raises the alarm
+      // somewhere the owner can see. It cannot go through `notify`, which addresses a
+      // user rather than a number, and that user's number is now the new one.
+      await this.sendSms(
+        user.phone,
+        renderTemplate(user.language, 'PHONE_CHANGED', { newPhone: dto.newPhone }),
+      );
+
       return this.view(updated);
     } catch (error) {
       // Someone claimed the number between the check and the write.
