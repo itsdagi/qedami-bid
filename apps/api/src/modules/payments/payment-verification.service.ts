@@ -210,7 +210,7 @@ export class PaymentVerificationService {
     const settlement =
       payment.purpose === PaymentPurpose.ENTRY_FEE
         ? await this.settleEntryFee(tx, payment, paidAt)
-        : { status: PaymentStatus.PAID, late: false, confirmed: 0, lateCount: 0 };
+        : await this.settleOrderPayment(tx, payment);
 
     await tx.payment.update({
       where: { id: payment.id },
@@ -248,6 +248,31 @@ export class PaymentVerificationService {
       bidsLate: settlement.lateCount,
       late: settlement.late,
     };
+  }
+
+  /**
+   * A winner's payment (B9). The order it belongs to becomes `PAID` in this same
+   * transaction: a paid order that still says `AWAITING_PAYMENT` would be forfeited at
+   * the deadline, and the money would have to be given back for nothing.
+   *
+   * Unlike an entry fee there is no cut-off. Somebody who paid at all keeps the prize,
+   * even if the news reaches us after `dueAt`.
+   */
+  private async settleOrderPayment(
+    tx: Tx,
+    payment: Payment,
+  ): Promise<{
+    status: PaymentStatus;
+    late: boolean;
+    confirmed: number;
+    lateCount: number;
+  }> {
+    await tx.order.updateMany({
+      where: { paymentId: payment.id, status: 'AWAITING_PAYMENT' },
+      data: { status: 'PAID' },
+    });
+
+    return { status: PaymentStatus.PAID, late: false, confirmed: 0, lateCount: 0 };
   }
 
   /**

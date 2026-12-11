@@ -191,7 +191,7 @@ export async function signIn(
 export function asUser(
   app: NestExpressApplication,
   session: AuthedSession,
-  method: 'get' | 'post' | 'patch' | 'delete',
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete',
   path: string,
   body?: string | object,
 ): request.Test {

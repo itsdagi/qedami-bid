@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, type Auction, type Bid, type Payment, type User } from '@prisma/client';
+import { Prisma, type Auction, type Bid, type Order, type Payment, type User } from '@prisma/client';
 import { v7 as uuidv7 } from 'uuid';
 import {
   ErrorCode,
@@ -34,6 +34,15 @@ export const RECONCILE_MIN_AGE_SECONDS = 120;
 export const RECONCILE_BATCH = 50;
 /** `SystemState` key holding the last reconciliation. */
 export const RECONCILE_KEY = 'payments.reconcile.lastRun';
+
+export interface OrderPaymentInput {
+  user: Pick<User, 'id' | 'phone' | 'fullName'>;
+  order: Pick<Order, 'id' | 'totalSantim' | 'dueAt'>;
+  /** For the line the wallet shows the payer. */
+  auctionTitle: string;
+  method?: PaymentMethod;
+  provider?: Provider;
+}
 
 export interface EntryFeeInput {
   user: Pick<User, 'id' | 'phone' | 'fullName'>;
@@ -170,6 +179,80 @@ export class PaymentsService {
       });
 
       return toCheckoutView(payment);
+    } catch (error) {
+      await this.failUnstarted(created.id, error);
+      throw new ApiError(
+        ErrorCode.PAYMENT_PROVIDER_ERROR,
+        'The payment provider could not be reached. Nothing was charged; please try again.',
+        { provider: provider.code },
+      );
+    }
+  }
+
+  /**
+   * The winner's checkout (B9): the winning amount plus delivery, in one `WINNER_ORDER`
+   * payment. No bids are involved, and spending limits deliberately do not apply — this
+   * is the prize they have already won, not a new bet.
+   *
+   * `expiresAt` never outlives the deadline to pay, so an abandoned checkout cannot sit
+   * open past the point where the prize has already passed to somebody else.
+   */
+  async createOrderPayment(input: OrderPaymentInput): Promise<{
+    paymentId: string;
+    checkoutUrl: string;
+    expiresAt: string;
+  }> {
+    const { user, order } = input;
+    const provider = input.provider ? this.registry.require(input.provider) : this.registry.default;
+    const now = this.clock.now();
+    const txRef = newTxRef();
+    const window = this.clock.plusMinutes(this.config.get('PAYMENT_WINDOW_MINUTES'), now);
+    const expiresAt = window < order.dueAt ? window : order.dueAt;
+
+    const created = await this.prisma.payment.create({
+      data: {
+        userId: user.id,
+        purpose: PaymentPurpose.WINNER_ORDER,
+        provider: provider.code,
+        amountSantim: order.totalSantim,
+        status: PaymentStatus.CREATED,
+        txRef,
+        expiresAt,
+      },
+    });
+
+    await this.jobs.enqueue(
+      JobType.PAYMENT_EXPIRE,
+      { paymentId: created.id },
+      { runAt: expiresAt, uniqueKey: uniqueKeyFor(JobType.PAYMENT_EXPIRE, created.id) },
+    );
+
+    try {
+      const checkout = await provider.createCheckout({
+        txRef,
+        amountSantim: order.totalSantim,
+        phone: user.phone,
+        fullName: user.fullName,
+        description: `Prize and delivery — ${input.auctionTitle}`,
+        returnUrl: this.returnUrl(provider.code),
+        callbackUrl: this.callbackUrl(provider.code),
+        method: input.method,
+      });
+
+      const payment = await this.prisma.payment.update({
+        where: { id: created.id },
+        data: {
+          status: PaymentStatus.PENDING,
+          checkoutUrl: checkout.checkoutUrl,
+          providerTxId: checkout.providerTxId ?? null,
+        },
+      });
+
+      return {
+        paymentId: payment.id,
+        checkoutUrl: payment.checkoutUrl as string,
+        expiresAt: payment.expiresAt.toISOString(),
+      };
     } catch (error) {
       await this.failUnstarted(created.id, error);
       throw new ApiError(

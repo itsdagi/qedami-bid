@@ -16,6 +16,9 @@ export const DomainEvent = {
   PAYMENT_EXPIRED: 'payment.expired',
   PAYMENT_REFUNDED: 'payment.refunded',
   AUCTION_RESULTED: 'auction.resulted',
+  /** A winner did not pay in time and the prize passed to the next unique bid. */
+  WINNER_CHANGED: 'auction.winner-changed',
+  AUCTION_UNCLAIMED: 'auction.unclaimed',
 } as const;
 export type DomainEvent = (typeof DomainEvent)[keyof typeof DomainEvent];
 

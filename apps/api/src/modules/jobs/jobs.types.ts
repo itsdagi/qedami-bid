@@ -35,6 +35,9 @@ export const JobType = {
   AUCTION_RESULT: 'auction.result',
   PAYMENT_EXPIRE: 'payment.expire',
   PAYMENT_REFUND: 'payment.refund',
+  ORDER_EXPIRE: 'order.expire',
+  /** Queued by B9 at `dueAt − 24 h` and `dueAt − 2 h`; sent by B11. */
+  ORDER_REMINDER: 'order.reminder',
 } as const;
 export type JobType = (typeof JobType)[keyof typeof JobType];
 

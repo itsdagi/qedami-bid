@@ -12,6 +12,7 @@ import { PaymentEventSource, PaymentVerificationService } from '../payments';
 import { bidSetHash } from './bid-set-hash';
 import { ALGORITHM_VERSION, computeResult, type ComputedResult, type ConfirmedBid } from './compute-result';
 import { crossCheckWinner } from './results.cross-check';
+import { scheduleWinnerOrderJobs, winnerOrderFields } from '../orders/winner-order';
 
 /** Advisory lock class for result computation, kept apart from the cron runner's. */
 export const RESULT_LOCK_CLASS = 714_250_002;
@@ -326,6 +327,12 @@ export class ResultsService {
       throw error;
     });
 
+    if (run.orderId) {
+      // The winner has 48 hours; the queue is what holds them to it.
+      const order = await this.prisma.order.findUniqueOrThrow({ where: { id: run.orderId } });
+      await scheduleWinnerOrderJobs(this.jobs, order, this.clock.now());
+    }
+
     if (run.outcome === 'RESULTED' || run.outcome === 'NO_WINNER') {
       this.events.emit(DomainEvent.AUCTION_RESULTED, {
         auctionId: auction.id,
@@ -345,7 +352,10 @@ export class ResultsService {
     return run;
   }
 
-  /** The winner's order, due `WINNER_PAYMENT_HOURS` from now. B9 builds its checkout. */
+  /**
+   * The winner's order, due `WINNER_PAYMENT_HOURS` from now. B9 owns what happens to it
+   * from here: the checkout, the delivery address, and the fallback if nobody pays.
+   */
   private async createWinnerOrder(
     tx: Tx,
     auction: Auction,
@@ -353,15 +363,11 @@ export class ResultsService {
     now: Date,
   ): Promise<string> {
     const order = await tx.order.create({
-      data: {
-        auctionId: auction.id,
-        userId: winner.userId,
-        bidId: winner.id,
-        itemSantim: winner.amountSantim,
-        deliveryFeeSantim: auction.deliveryFeeSantim,
-        totalSantim: winner.amountSantim + auction.deliveryFeeSantim,
-        dueAt: this.clock.plusHours(this.config.get('WINNER_PAYMENT_HOURS'), now),
-      },
+      data: winnerOrderFields(
+        auction,
+        winner,
+        this.clock.plusHours(this.config.get('WINNER_PAYMENT_HOURS'), now),
+      ),
     });
     return order.id;
   }

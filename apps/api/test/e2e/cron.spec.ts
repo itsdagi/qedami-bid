@@ -21,6 +21,10 @@ describe('cron entry point (B1)', () => {
     app = await createTestApp();
     prisma = app.get(PrismaService);
     runner = app.get(JobRunner);
+    // This spec times a real cron pass, so it starts from an empty database. Another
+    // suite's leftover auctions would give the sweeper and the result job genuine work
+    // to do, and the five-second budget is about booting and exiting, not about that.
+    await prisma.truncateAllTables();
   });
 
   afterAll(async () => {

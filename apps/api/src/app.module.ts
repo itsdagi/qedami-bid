@@ -14,6 +14,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { BidsModule } from './modules/bids/bids.module';
 import { ResultsModule } from './modules/results/results.module';
 import { LiveModule } from './modules/live/live.module';
+import { OrdersModule } from './modules/orders/orders.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
@@ -37,6 +38,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     PaymentsModule,
     BidsModule,
     ResultsModule,
+    OrdersModule,
     HealthModule,
   ],
 })

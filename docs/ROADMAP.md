@@ -13,7 +13,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ✅ 2026-12-11 |
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ✅ 2026-12-11 |
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ✅ 2026-12-11 |
-| B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ☐ |
+| B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ✅ 2026-12-11 |
 | B10 | Responsible participation | Spending limits, 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ☐ |
 | B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ☐ |
 | B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ☐ |
@@ -552,6 +552,77 @@ Carried forward from B8:
   this is a deployment step (B15), not code.
 - `GET /me/bids` has no ETag. It is not in the polling table and it is a page a person
   opens rather than a thing a browser asks for every fifteen seconds.
+
+## B9 — done (2026-12-11)
+
+All five acceptance criteria pass; 699 tests green (`pnpm test`: 673 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| Paying without delivery details returns 409 `DELIVERY_DETAILS_REQUIRED` | `test/e2e/orders-checkout.spec.ts` |
+| A paid order is never forfeited, even when the news arrives after `dueAt` | `test/e2e/orders-forfeit.spec.ts` ("a winner who did pay") |
+| With 100 (A), 150 (B), 200 (C) unique and A not paying, B wins with a fresh 48 hours | `test/e2e/orders-forfeit.spec.ts` |
+| With `WINNER_FALLBACK_MAX = 0`, a forfeit sets the auction to `UNCLAIMED` | `test/e2e/orders-forfeit.spec.ts` (the setting itself is overridden) |
+| Delivering the order sets the auction to `COMPLETED` | `test/e2e/orders-checkout.spec.ts` |
+
+Endpoints: `GET /me/orders`, `GET /orders/:id` (owner or staff),
+`PUT /orders/:id/delivery`, `POST /orders/:id/pay`, `POST /admin/orders/:id/status`.
+
+**The fallback question B7 left open is settled, and the specification answered it**: step
+3 of the expiry says to run `computeResult` again "with the forfeiting users added to the
+ineligible set". So a winner who lets the deadline pass cannot be their own fallback at a
+higher unique amount — the user is ineligible, not just that bid. A test holds it:
+when A owns both 100 and 175 and forfeits, the prize goes to B at 150, not back to A.
+
+Also proven: the winner's checkout never outlives the deadline (`expiresAt =
+min(now + window, dueAt)`); asking to pay twice returns the checkout that is already
+open rather than a second one; delivery details can still be corrected after paying but
+not once the prize has shipped; a prize cannot be shipped with nowhere to send it;
+fulfilment cannot skip a step; a stranger gets 404 for somebody else's order; the
+expiry job is idempotent, so a second run forfeits nothing twice and creates one
+fallback order; and the published result follows the new winner, at `fallbackRank: 1`.
+
+Decisions taken in B9:
+
+- **A `WINNER_ORDER` payment marks its order `PAID` in the same transaction** that marks
+  the payment `PAID`. An order left `AWAITING_PAYMENT` behind a paid payment would be
+  forfeited at the deadline and the money would have to be given back for nothing. The
+  expiry job verifies the linked payment first as a second line of defence.
+- **A winner who paid at all keeps the prize**, even if the provider's answer arrives
+  after `dueAt` and even if the money moved after it. Unlike an entry fee there is no
+  cut-off, because the alternative is taking somebody's money and giving their prize
+  away — B5 would then have to refund it, and the fallback winner would have to be
+  un-made.
+- The deadline and its two reminders are queued by one shared helper
+  (`orders/winner-order.ts`), which B7 also calls when it opens the first order. One
+  definition of what a winner's order is and when it is chased.
+- `order.reminder` rows are queued here but have no handler until B11, so they wait in
+  the queue rather than failing. The catalogue assigns the job to B9 while B9's prose
+  assigns the SMS to B11; queueing here and sending there satisfies both.
+- Fulfilment is a fixed chain: `PAID → PREPARING → SHIPPED → DELIVERED`, and `SHIPPED`
+  needs an address. `DELIVERED` completes the auction, which is why the route is here at
+  all — B12 owns the rest of the admin surface.
+- The fallback recomputes uniqueness from `Bid` rather than reading the old result's
+  runner-up. The bids cannot change after the close, but recomputing means one rule in
+  one place, and it is how the forfeiting users get excluded.
+- `GET /orders/:id` is visible to `SUPPORT` as well as `ADMIN`: answering "where is my
+  prize?" is support's whole job, and an order carries no bid data.
+
+Carried forward from B9:
+
+- The reminder SMS and the in-app notices (`WINNER_CHANGED`, `AUCTION_UNCLAIMED`) are
+  events and queued jobs with nobody listening yet. B11 is where they are sent.
+- **An admin cannot mark an order paid by hand yet.** The specification wants it for
+  prizes below a provider's minimum transaction amount, and assigns it to B12.
+- The identity check at handover is not recorded anywhere. The note asks for "only that
+  the check happened"; a flag on the order or an audit entry at `DELIVERED` would do it,
+  and B12 is where staff tooling lands.
+- Spending limits deliberately do not apply to a winner payment, so there is nothing for
+  B10 to do here.
+- `test/e2e/cron.spec.ts` now truncates the database before it times a cron pass. It had
+  started failing intermittently in the full suite: other suites leave closed auctions
+  behind, the sweeper re-queues their result jobs, and the pass then did real work
+  inside a budget meant for booting and exiting. The five-second criterion is unchanged.
 
 ## Phases (matching the frontend spec)
 

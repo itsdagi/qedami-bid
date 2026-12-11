@@ -1136,6 +1136,168 @@
         ]
       }
     },
+    "/api/v1/me/orders": {
+      "get": {
+        "operationId": "MeOrdersController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Id of the last item on the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The prizes you have won",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{id}": {
+      "get": {
+        "operationId": "OrdersController_find",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "One order: the prize, the sum and the deadline",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{id}/delivery": {
+      "put": {
+        "operationId": "OrdersController_setDelivery",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Say where the prize should go",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/orders/{id}/pay": {
+      "post": {
+        "operationId": "OrdersController_pay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Pay for the prize you won",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/v1/admin/orders/{id}/status": {
+      "post": {
+        "operationId": "AdminOrdersController_setStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Move an order through preparing, shipped and delivered",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "HealthController_getHealth",
@@ -1674,6 +1836,85 @@
         },
         "required": [
           "amountsSantim"
+        ]
+      },
+      "DeliveryDto": {
+        "type": "object",
+        "properties": {
+          "recipientName": {
+            "type": "string",
+            "example": "Kebede Alemu",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "recipientPhone": {
+            "type": "string",
+            "example": "0911234567",
+            "description": "Ethiopian mobile number"
+          },
+          "city": {
+            "type": "string",
+            "example": "Addis Ababa",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "subCity": {
+            "type": "string",
+            "example": "Bole",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "Woreda 03, house 142, near Ramada Hotel",
+            "maxLength": 300
+          },
+          "deliveryNote": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "recipientName",
+          "recipientPhone",
+          "city",
+          "subCity",
+          "addressLine"
+        ]
+      },
+      "PayOrderDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "telebirr",
+              "cbebirr",
+              "mpesa",
+              "ebirr"
+            ]
+          }
+        }
+      },
+      "OrderStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          },
+          "trackingNote": {
+            "type": "string",
+            "description": "Courier, waybill or handover note",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "status"
         ]
       }
     }
