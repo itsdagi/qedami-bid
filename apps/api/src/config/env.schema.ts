@@ -66,6 +66,8 @@ export const envSchema = z
     JWT_REFRESH_SECRET: z.string().min(32, 'must be at least 32 characters'),
     ACCESS_TOKEN_TTL: z.string().default('15m'),
     REFRESH_TOKEN_TTL: z.string().default('30d'),
+    /** Staff sessions are short: a forgotten admin tab must not stay signed in. */
+    STAFF_SESSION_TTL: z.string().default('8h'),
     OTP_TTL_SECONDS: intFromEnv(300, 30),
     OTP_HMAC_SECRET: z.string().min(16, 'must be at least 16 characters'),
 

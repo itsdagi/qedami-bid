@@ -16,7 +16,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ✅ 2026-12-11 |
 | B10 | Responsible participation | Spending limits (weekly, monthly), 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ✅ 2026-12-11 |
 | B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ✅ 2026-12-11 |
-| B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ☐ |
+| B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ✅ 2026-12-11 |
 | B13 | Security and anti-fraud | Postgres rate limits, fraud signals, security checklist | B2–B12 | ☐ |
 | B14 | Background jobs on cron | `JobsService`, `JobRunner`, advisory lock, job catalogue, admin job list | B1 (early), all | ☐ |
 | B15 | Testing and deployment | Full test suite, e2e journey, CI, cPanel deploy, backups | all | ☐ |
@@ -835,6 +835,111 @@ Carried forward from B11:
   would be applied.
 - **The quiet window is hard-coded 22:00–07:00 Addis.** It is a product rule, not a
   deployment setting, so it lives in `quiet-hours.ts` rather than the environment.
+
+## B12 — done (2026-12-11)
+
+All five acceptance criteria pass; 862 tests green (`pnpm test`: 836 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| `GET /admin/auctions/:id/bids` on an `OPEN` auction returns 403 `BIDS_HIDDEN_UNTIL_CLOSE` | `test/e2e/admin-api.spec.ts` |
+| A SUPPORT user cannot change a user's status | `test/e2e/admin-api.spec.ts` |
+| Every write endpoint creates an audit entry with the actor | `test/e2e/admin-api.spec.ts` |
+| Marking a refund done moves the payment to `REFUNDED` and notifies the user | `test/e2e/admin-api.spec.ts` |
+| Staff login without the SMS code fails | `test/e2e/admin-api.spec.ts`, `test/e2e/seed.spec.ts` |
+
+Twenty-five routes under `/admin`, of which fourteen are new here: the dashboard
+(`GET /admin/metrics`), the bid list (`GET /admin/auctions/:id/bids`), accounts
+(`GET /admin/users`, `GET /admin/users/:id`, `PATCH /admin/users/:id/status`,
+`POST /admin/users/:id/exclusion/lift`), the money (`GET /admin/payments`,
+`GET /admin/payments/:id`, `POST /admin/payments/:id/verify`, `GET /admin/refunds`,
+`POST /admin/payments/:id/refunded`), fulfilment (`GET /admin/orders`,
+`POST /admin/orders/:id/mark-paid`) and staff (`POST /admin/staff`,
+`PATCH /admin/staff/:id/role`, `GET /admin/audit-logs`).
+
+Also proven: a `SCHEDULED` auction hides its bids too, and the refusal itself carries no
+amount; the bid list comes back cheapest first, the order the winning rule reads it in;
+the account page counts a user's bids without ever naming one; a suspension signs every
+device out and the next login is refused; a manual refund turns the bids `REFUNDED` and
+gives their counters back, exactly as the automatic path does; an order marked paid by
+hand gets no invented `Payment` row and its `order.expire` job is cancelled; a new staff
+account's first password never reaches the audit log; and the log cannot be altered even
+with a direct `UPDATE`.
+
+Decisions taken in B12:
+
+- **Staff log in twice over, and the password comes first.** A staff password alone is
+  answered 401 `STAFF_OTP_REQUIRED` while a `LOGIN` code goes to the number on the
+  account; the second call carries it. Issuing the code only *after* the password checks
+  out matters twice over: nobody can make us send an SMS to a staff number without
+  knowing the password, and a wrong code counts as a failed login, so guessing it runs
+  into B2's existing lockout.
+- **`RolesGuard` reads the database, not the token.** This is the change the smoke run
+  forced. An access token lives fifteen minutes and carries the role it was signed with,
+  so a demoted or suspended admin kept the whole back office until it expired — revoking
+  their sessions did nothing, because nothing was checking sessions. Every `@Roles` route
+  in the application is a staff route, so the guard now spends one indexed lookup on the
+  session and the account behind it. A demotion, a suspension or a sign-out takes effect
+  on the next request.
+- **Only one rule protects the staff list, and it is the one that matters:** a role
+  change must leave at least one active admin behind. An admin may demote themselves —
+  stepping back should not require finding a colleague first — but the last one cannot,
+  because nobody could ever promote anybody again.
+- **No `Payment` row for an order paid by hand.** No provider took the money, and a
+  fictional row would be read by the reconciler and by `GET /admin/metrics`. The audit
+  entry is the record, which is why the reference is required rather than optional.
+- **The handover identity check is a flag on an audit entry, not a column.** B9 asks that
+  the fact be recorded and the ID number never be, so `PATCH /admin/orders/:id` takes
+  `identityChecked` on the `DELIVERED` move and it lands in `after`. No migration, and
+  nothing to leak.
+- **`CLOSED` is not a status an admin can set.** Closing an account is the holder's own
+  decision and runs B3's path — sessions revoked, anonymisation queued — and setting the
+  column by hand would skip all of it. A closed account cannot be re-opened here either.
+- **`SUPPORT` reads payments and accounts; `ADMIN` decides.** The split follows the
+  specification's role column: answering a telephone call needs the account page and the
+  payment history, while suspending somebody, recording a refund or forcing a result is a
+  decision. `POST /admin/payments/:id/verify` is support's, because asking the provider
+  again cannot invent a payment — the provider's answer is still the only thing believed.
+- **A bare `?from=2026-12-11` means that day in Addis Ababa**, midnight to midnight, not
+  in UTC. A report an admin asks for is a report about the days they lived; three hours of
+  it going missing would be a quiet error. `metrics.range.spec.ts` pins the boundaries.
+- **The dashboard separates windows from queues.** Revenue, bids and new users are counted
+  inside the range asked for; open auctions, pending refunds and unpaid winner orders are
+  simply true now, because a queue has no date range.
+- The admin controllers live beside what they administer — auctions in `AuctionsModule`,
+  refunds in `PaymentsModule`, fulfilment in `OrdersModule` — and `AdminModule` holds only
+  what belongs to no section: the dashboard, accounts, staff and the log. A rule and its
+  staff route stay in the same file.
+
+### `POST /admin/orders/:id/status` is now `PATCH /admin/orders/:id` (2026-12-11)
+
+B9 named the route before B12's endpoint table had been read; the table asks for
+`PATCH /admin/orders/:id` with `{ status, trackingNote }`. There is now one route rather
+than two doing the same thing, and it is the one the specification names. Nothing outside
+the test suite called the old path — the frontend does not exist yet — so it was renamed
+rather than aliased.
+
+Carried forward from B12:
+
+- **`GET /admin/jobs` and `POST /admin/jobs/:id/retry` are not built.** The specification's
+  own table marks them B14, beside the rest of the job catalogue and monitoring, and this
+  section deliberately stopped at the line.
+- **Nothing lets staff change somebody's spending limit.** B10 left a note for it; the
+  specification's endpoint table does not ask for one, so the note stands rather than the
+  endpoint. `LimitsService.set` audits the user as actor, so a staff route would have to
+  pass the staff id instead.
+- **A bid can still only leave `CONFIRMED` through a refund.** B8 carried forward that an
+  admin action should be able to disqualify one; no endpoint here does, and when one is
+  added it must go through `LiveCountersService.apply(..., -1)` in the same transaction,
+  as the refund path does.
+- **The audit log has no retention or export.** It grows for ever and is read a page at a
+  time. B13's cleanup job is where a retention rule would belong, if the law wants one.
+- **Staff 2FA has no recovery path.** A staff member who loses their phone needs another
+  admin to change the number on the account, and `PATCH /admin/users/:id/phone` does not
+  exist. Worth deciding before launch (B15).
+- **`GET /admin/users?q=` scans.** `contains` on a name and a number cannot use an index;
+  at a few thousand accounts this is nothing, and the fix when it is not is a trigram
+  index rather than a different endpoint.
 
 ## Phases (matching the frontend spec)
 

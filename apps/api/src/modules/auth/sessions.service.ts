@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import type { Session, User } from '@prisma/client';
-import { ErrorCode, type Role } from '@qedami/shared';
+import { ErrorCode, Role, STAFF_ROLES } from '@qedami/shared';
 import { ApiError } from '../../common/errors/api-error';
 import { Clock } from '../../common/clock';
 import { parseDurationMs } from '../../common/duration';
@@ -129,9 +129,7 @@ export class SessionsService {
   ): Promise<IssuedTokens> {
     const refreshToken = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url');
     const now = this.clock.now();
-    const expiresAt = new Date(
-      now.getTime() + parseDurationMs(this.config.get('REFRESH_TOKEN_TTL')),
-    );
+    const expiresAt = new Date(now.getTime() + this.sessionTtlMs(role));
 
     const session = await this.prisma.session.create({
       data: {
@@ -153,6 +151,18 @@ export class SessionsService {
       sessionId: session.id,
       familyId: session.familyId,
     };
+  }
+
+  /**
+   * How long one login lasts. Staff get `STAFF_SESSION_TTL` (8 hours): an admin tab
+   * left open in a shop or an internet café must not still be signed in tomorrow.
+   * A rotation keeps the role it was issued to, so a promoted account's session is
+   * short only once it has been signed in again — which is why `changeRole` revokes
+   * the sessions it affects.
+   */
+  private sessionTtlMs(role: Role): number {
+    const setting = STAFF_ROLES.includes(role) ? 'STAFF_SESSION_TTL' : 'REFRESH_TOKEN_TTL';
+    return parseDurationMs(this.config.get(setting));
   }
 
   private invalidRefresh(): ApiError {

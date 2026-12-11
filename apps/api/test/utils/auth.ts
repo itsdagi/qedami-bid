@@ -224,16 +224,47 @@ export function sessionCookie(session: AuthedSession, name: string): string {
 }
 
 /**
- * A signed-in admin. The role travels in the access token, so the account is
+ * Sign a member of staff in: password, then the code that password caused to be sent
+ * (B12). The first call is expected to fail with 401 `STAFF_OTP_REQUIRED` — that is
+ * the flow, not an error.
+ */
+export async function staffSignIn(
+  app: NestExpressApplication,
+  prisma: PrismaService,
+  phone: string,
+  password: string = STRONG_PASSWORD,
+): Promise<AuthedSession> {
+  await clearRateLimits(prisma);
+  await login(app, phone, password).expect(401);
+
+  const code = otpCodeFor(app, phone);
+  const response = await request(app.getHttpServer())
+    .post(`${API}/auth/login`)
+    .send({ phone, password, code })
+    .expect(200);
+
+  return sessionFrom(response, phone, password);
+}
+
+/**
+ * A signed-in member of staff. The role travels in the access token, so the account is
  * promoted and then signed in again — exactly what happens in real life.
  */
+export async function signUpStaff(
+  app: NestExpressApplication,
+  prisma: PrismaService,
+  phone: string,
+  role: 'ADMIN' | 'SUPPORT' = 'ADMIN',
+): Promise<AuthedSession> {
+  const user = await signUp(app, prisma, { phone });
+  await prisma.user.update({ where: { id: user.userId }, data: { role } });
+  return staffSignIn(app, prisma, user.phone);
+}
+
 export async function signUpAdmin(
   app: NestExpressApplication,
   prisma: PrismaService,
   phone: string,
 ): Promise<AuthedSession> {
-  const user = await signUp(app, prisma, { phone });
-  await prisma.user.update({ where: { id: user.userId }, data: { role: 'ADMIN' } });
-  await clearRateLimits(prisma);
-  return signIn(app, user.phone);
+  return signUpStaff(app, prisma, phone, 'ADMIN');
 }

@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, Length } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 /** The statuses staff move an order through by hand. */
@@ -17,4 +17,30 @@ export class OrderStatusDto {
   @IsString()
   @Length(0, 500)
   trackingNote?: string;
+
+  /**
+   * Set on `DELIVERED` when staff checked the winner's ID against the name and number
+   * on the account. B9 asks for the fact to be recorded and nothing more — never the
+   * ID number itself — so it lands in the audit entry and in no column.
+   */
+  @ApiPropertyOptional({ description: 'The handover identity check was done' })
+  @IsOptional()
+  @IsBoolean()
+  identityChecked?: boolean;
+}
+
+/** Marking an order paid outside the payment providers: cash, bank transfer, a kiosk. */
+export class MarkOrderPaidDto {
+  @ApiProperty({ description: 'The receipt, transfer or deposit reference' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(3, 100)
+  reference!: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @Length(0, 500)
+  note?: string;
 }

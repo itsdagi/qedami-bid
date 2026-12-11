@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminPaymentsController, AdminRefundsController } from './admin-payments.controller';
 import { MockPayController, mockPayControllers } from './mock-pay.controller';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
@@ -17,7 +18,12 @@ import { ProviderRegistry } from './providers/provider-registry.service';
  * when an open auction is cancelled; this is the section that runs it.
  */
 @Module({
-  controllers: [PaymentsController, ...mockPayControllers(process.env.NODE_ENV)],
+  controllers: [
+    PaymentsController,
+    AdminPaymentsController,
+    AdminRefundsController,
+    ...mockPayControllers(process.env.NODE_ENV),
+  ],
   providers: [
     MockProvider,
     ChapaProvider,

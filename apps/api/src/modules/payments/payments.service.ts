@@ -9,6 +9,7 @@ import {
   type Provider,
 } from '@qedami/shared';
 import { API_PREFIX } from '../../common/api.constants';
+import { buildPage, pageSize, type Page } from '../../common/pagination';
 import { Clock } from '../../common/clock';
 import { DomainEvent, DomainEvents } from '../../common/domain-events';
 import { ApiError } from '../../common/errors/api-error';
@@ -22,7 +23,16 @@ import {
   FailureReason,
   isSettled,
 } from './payment-verification.service';
-import { toCheckoutView, toPaymentView, type CheckoutView, type PaymentView } from './payment.view';
+import {
+  toAdminPaymentDetail,
+  toAdminPaymentView,
+  toCheckoutView,
+  toPaymentView,
+  type AdminPaymentDetail,
+  type AdminPaymentView,
+  type CheckoutView,
+  type PaymentView,
+} from './payment.view';
 import { PaymentProviderError } from './providers/payment-provider';
 import { ProviderRegistry, slugFor } from './providers/provider-registry.service';
 
@@ -34,6 +44,12 @@ export const RECONCILE_MIN_AGE_SECONDS = 120;
 export const RECONCILE_BATCH = 50;
 /** `SystemState` key holding the last reconciliation. */
 export const RECONCILE_KEY = 'payments.reconcile.lastRun';
+
+/** Staff reads join the payer, so a support call does not need a second lookup. */
+const ADMIN_PAYMENT_INCLUDE = {
+  bids: true,
+  user: { select: { id: true, phone: true, fullName: true } },
+} as const;
 
 export interface OrderPaymentInput {
   user: Pick<User, 'id' | 'phone' | 'fullName'>;
@@ -506,6 +522,44 @@ export class PaymentsService {
   }
 
   /**
+   * B12's refunds queue: an admin has moved the money by hand — Chapa has no refund
+   * API — and is recording the bank or wallet reference for it. Everything the
+   * automatic path does then follows, including the `payment.refunded` event that
+   * tells the user, so a manual refund is not a quieter refund.
+   */
+  async recordManualRefund(
+    paymentId: string,
+    input: { reference: string; note?: string },
+    actorId: string,
+  ): Promise<AdminPaymentDetail> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { bids: true },
+    });
+    if (!payment) throw ApiError.notFound('Payment');
+
+    if (payment.status !== PaymentStatus.REFUND_PENDING) {
+      throw new ApiError(
+        ErrorCode.FORBIDDEN,
+        `Only a payment waiting for a refund can be marked refunded; this one is ${payment.status}`,
+        { status: payment.status },
+      );
+    }
+
+    const reason = input.note ? `manual refund: ${input.note}` : 'manual refund';
+    await this.settleRefund(payment, reason, input.reference, actorId);
+
+    this.events.emit(DomainEvent.PAYMENT_REFUNDED, {
+      paymentId,
+      userId: payment.userId,
+      amountSantim: payment.amountSantim,
+      reason,
+    });
+
+    return this.adminFind(paymentId);
+  }
+
+  /**
    * Mark the money returned. Bids that were still `CONFIRMED` — a cancelled auction's —
    * become `REFUNDED` and give their counters back, so B8's totals keep matching `Bid`.
    */
@@ -513,6 +567,7 @@ export class PaymentsService {
     payment: Payment & { bids: Bid[] },
     reason: string,
     refundRef: string,
+    actorId: string | null = null,
   ): Promise<void> {
     const confirmed = payment.bids.filter((bid) => bid.status === 'CONFIRMED');
 
@@ -538,7 +593,7 @@ export class PaymentsService {
 
       await this.audit.record(
         {
-          actorId: null,
+          actorId,
           action: AuditAction.PAYMENT_REFUNDED,
           entityType: AuditEntity.PAYMENT,
           entityId: payment.id,
@@ -553,6 +608,92 @@ export class PaymentsService {
       refundRef,
       reason,
     });
+  }
+
+  // --- staff ----------------------------------------------------------------
+
+  /** `GET /admin/payments`, newest first, optionally narrowed by status and provider. */
+  async adminList(
+    filters: { status?: PaymentStatus; provider?: Provider },
+    cursor?: string,
+    limit?: number,
+  ): Promise<Page<AdminPaymentView>> {
+    const take = pageSize(limit);
+
+    const rows = await this.prisma.payment.findMany({
+      where: {
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.provider ? { provider: filters.provider } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      include: ADMIN_PAYMENT_INCLUDE,
+    });
+
+    const page = buildPage(rows, take);
+    return { data: page.data.map(toAdminPaymentView), meta: page.meta };
+  }
+
+  /** `GET /admin/payments/:id`, with every callback and verify answer it has seen. */
+  async adminFind(paymentId: string): Promise<AdminPaymentDetail> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: {
+        ...ADMIN_PAYMENT_INCLUDE,
+        events: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!payment) throw ApiError.notFound('Payment');
+    return toAdminPaymentDetail(payment);
+  }
+
+  /** Every payment waiting for somebody to move the money by hand. Oldest first. */
+  async refundQueue(cursor?: string, limit?: number): Promise<Page<AdminPaymentView>> {
+    const take = pageSize(limit);
+
+    const rows = await this.prisma.payment.findMany({
+      where: { status: PaymentStatus.REFUND_PENDING },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      include: ADMIN_PAYMENT_INCLUDE,
+    });
+
+    const page = buildPage(rows, take);
+    return { data: page.data.map(toAdminPaymentView), meta: page.meta };
+  }
+
+  /**
+   * "Ask the provider again." Support's answer to "I paid and nothing happened": the
+   * same verify call the webhook triggers, prompted by a person instead. It cannot
+   * invent a payment — the provider's answer is still the only thing believed.
+   */
+  async verifyNow(paymentId: string, actorId: string): Promise<AdminPaymentDetail> {
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!payment) throw ApiError.notFound('Payment');
+
+    await this.audit.record({
+      actorId,
+      action: AuditAction.PAYMENT_VERIFY_REQUESTED,
+      entityType: AuditEntity.PAYMENT,
+      entityId: paymentId,
+      before: { status: payment.status },
+    });
+
+    try {
+      await this.verification.verifyAndApply(payment, PaymentEventSource.ADMIN);
+    } catch (error) {
+      // A provider that is down must not look like a missing payment: hand back what
+      // we have and say the asking failed.
+      this.logger.error({ err: error, paymentId }, 'Staff verify call failed');
+      throw new ApiError(
+        ErrorCode.PAYMENT_PROVIDER_ERROR,
+        'The provider could not be reached. The payment is unchanged.',
+      );
+    }
+
+    return this.adminFind(paymentId);
   }
 
   // --- callbacks ------------------------------------------------------------

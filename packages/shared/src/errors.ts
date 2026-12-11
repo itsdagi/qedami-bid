@@ -24,6 +24,8 @@ export const ErrorCode = {
   TERMS_UPDATE_REQUIRED: 'TERMS_UPDATE_REQUIRED',
   OTP_INVALID: 'OTP_INVALID',
   OTP_RATE_LIMITED: 'OTP_RATE_LIMITED',
+  /** A staff password was right; the SMS code is still needed. */
+  STAFF_OTP_REQUIRED: 'STAFF_OTP_REQUIRED',
   ORDER_PENDING: 'ORDER_PENDING',
 
   // auctions
@@ -66,6 +68,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   TERMS_UPDATE_REQUIRED: 403,
   OTP_INVALID: 400,
   OTP_RATE_LIMITED: 429,
+  STAFF_OTP_REQUIRED: 401,
   ORDER_PENDING: 409,
 
   AUCTION_NOT_OPEN: 409,

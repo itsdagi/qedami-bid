@@ -10,6 +10,7 @@ import {
   clearRateLimits,
   signUp,
   signUpAdmin,
+  signUpStaff,
   type AuthedSession,
 } from '../utils/auth';
 
@@ -92,11 +93,7 @@ describe('admin auctions (B4)', () => {
     });
 
     it('refuses support staff, who may read but not create auctions', async () => {
-      const support = await signUp(app, prisma, { phone: '0941000003' });
-      await prisma.user.update({ where: { id: support.userId }, data: { role: 'SUPPORT' } });
-      await clearRateLimits(prisma);
-      const { signIn } = await import('../utils/auth');
-      const session = await signIn(app, support.phone);
+      const session = await signUpStaff(app, prisma, '0941000003', 'SUPPORT');
 
       await asUser(app, session, 'get', `${API}/admin/auctions`).expect(403);
     });

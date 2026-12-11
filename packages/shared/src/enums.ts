@@ -6,6 +6,9 @@
 export const Role = { USER: 'USER', SUPPORT: 'SUPPORT', ADMIN: 'ADMIN' } as const;
 export type Role = (typeof Role)[keyof typeof Role];
 
+/** Roles that reach `/admin`. Everything under it is staff-only. */
+export const STAFF_ROLES: Role[] = [Role.SUPPORT, Role.ADMIN];
+
 export const UserStatus = { ACTIVE: 'ACTIVE', SUSPENDED: 'SUSPENDED', CLOSED: 'CLOSED' } as const;
 export type UserStatus = (typeof UserStatus)[keyof typeof UserStatus];
 

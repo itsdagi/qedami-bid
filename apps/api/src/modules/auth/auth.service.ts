@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma, type OtpPurpose, type User } from '@prisma/client';
-import { ErrorCode, Language } from '@qedami/shared';
+import { ErrorCode, Language, Role, STAFF_ROLES } from '@qedami/shared';
 import { ApiError } from '../../common/errors/api-error';
 import { Clock } from '../../common/clock';
 import { AppConfigService } from '../../config';
@@ -157,6 +157,10 @@ export class AuthService {
       throw new ApiError(ErrorCode.INVALID_CREDENTIALS, 'That phone number or password is wrong');
     }
 
+    if (STAFF_ROLES.includes(user.role as Role)) {
+      await this.secondFactor(user, dto.code, context);
+    }
+
     await this.rateLimit.reset(loginFailureKey(dto.phone));
     const tokens = await this.sessions.start(user, context);
     return { user: toUserView(user), tokens };
@@ -188,6 +192,44 @@ export class AuthService {
     await this.prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
     await this.sessions.revokeAllForUser(user.id);
     await this.rateLimit.reset(loginFailureKey(dto.phone));
+  }
+
+  /**
+   * Staff log in twice over. The first call proves the password and is answered with
+   * 401 `STAFF_OTP_REQUIRED` while a `LOGIN` code goes to the phone on the account;
+   * the second carries the code. Running after the password check matters: nobody can
+   * make us send an SMS to a staff number without knowing the password, and a wrong
+   * code counts as a failed login, so guessing it runs into the same lockout.
+   */
+  private async secondFactor(
+    user: User,
+    code: string | undefined,
+    context: RequestContext,
+  ): Promise<void> {
+    if (!code) {
+      await this.otp.assertRequestAllowed(user.phone, context.ip);
+      const issued = await this.otp.issue(user.phone, 'LOGIN');
+      await this.sendSms(
+        user.phone,
+        renderTemplate(user.language as Language, 'OTP', {
+          code: issued.code,
+          minutes: Math.max(1, Math.round(issued.ttlSeconds / 60)),
+        }),
+      );
+
+      throw new ApiError(
+        ErrorCode.STAFF_OTP_REQUIRED,
+        'Enter the code we sent to your phone',
+        { resendAfterSeconds: OTP_RESEND_SECONDS },
+      );
+    }
+
+    try {
+      await this.otp.verifyAndConsume(user.phone, 'LOGIN', code);
+    } catch (error) {
+      await this.recordLoginFailure(user.phone);
+      throw error;
+    }
   }
 
   // --- internals ------------------------------------------------------------

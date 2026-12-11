@@ -11,7 +11,7 @@ import { StorageService } from '../../infra/storage.service';
 import { AuditAction, AuditEntity, AuditService } from '../audit';
 import { JobsService, JobType, uniqueKeyFor } from '../jobs';
 import { checkPublishable, type FieldProblem } from './auction-publish.checks';
-import { toAdminView, type AdminAuctionView } from './auction.view';
+import { toAdminBidRow, toAdminView, type AdminAuctionView, type AdminBidRow } from './auction.view';
 import type { CancelAuctionDto, CreateAuctionDto, UpdateAuctionDto } from './dto';
 
 /** What an `OPEN` auction still allows: words, pictures, promotion, and more time. */
@@ -73,6 +73,56 @@ export class AuctionsService {
 
   async adminFind(id: string): Promise<AdminAuctionView> {
     return this.adminView(await this.require(id));
+  }
+
+  /**
+   * The bid list, for staff, and only once the auction has stopped taking bids.
+   *
+   * This is the rule the whole admin API is built around: while an auction is
+   * `SCHEDULED` or `OPEN`, nobody inside the company can see what has been bid, because
+   * knowing the amounts is knowing the answer. A `DRAFT` is allowed through because it
+   * has no bids to hide. The read is audited — who looked, and at what — since after
+   * the close the amounts are the one thing worth leaking.
+   */
+  async adminBids(
+    auctionId: string,
+    actor: ActorContext,
+    cursor?: string,
+    limit?: number,
+  ): Promise<Page<AdminBidRow>> {
+    const auction = await this.require(auctionId);
+
+    if (auction.status === 'SCHEDULED' || auction.status === 'OPEN') {
+      throw new ApiError(
+        ErrorCode.BIDS_HIDDEN_UNTIL_CLOSE,
+        'Nobody sees the amounts while the auction is still taking bids',
+        { status: auction.status, visibleAfter: auction.closesAt.toISOString() },
+      );
+    }
+
+    const take = pageSize(limit);
+
+    const rows = await this.prisma.bid.findMany({
+      where: { auctionId },
+      // The order the winning rule reads them in: cheapest first.
+      orderBy: [{ amountSantim: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      include: { user: { select: { id: true, fullName: true, phone: true } } },
+    });
+
+    const page = buildPage(rows, take);
+
+    await this.audit.record({
+      actorId: actor.actorId,
+      action: AuditAction.BIDS_VIEWED,
+      entityType: AuditEntity.AUCTION,
+      entityId: auctionId,
+      after: { status: auction.status, rows: page.data.length, cursor: cursor ?? null },
+      ip: actor.ip,
+    });
+
+    return { data: page.data.map(toAdminBidRow), meta: page.meta };
   }
 
   // --- writes ---------------------------------------------------------------

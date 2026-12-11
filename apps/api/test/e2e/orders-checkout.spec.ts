@@ -339,7 +339,7 @@ describe('winner checkout (B9)', () => {
       const { auction, order } = await paidOrder();
 
       for (const status of ['PREPARING', 'SHIPPED'] as const) {
-        const response = await asUser(app, admin, 'post', `${API}/admin/orders/${order.id}/status`, {
+        const response = await asUser(app, admin, 'patch', `${API}/admin/orders/${order.id}`, {
           status,
         }).expect(200);
         expect(response.body.status).toBe(status);
@@ -348,8 +348,8 @@ describe('winner checkout (B9)', () => {
       const delivered = await asUser(
         app,
         admin,
-        'post',
-        `${API}/admin/orders/${order.id}/status`,
+        'patch',
+        `${API}/admin/orders/${order.id}`,
         { status: 'DELIVERED', trackingNote: 'Handed over at the Bole office' },
       ).expect(200);
 
@@ -369,8 +369,8 @@ describe('winner checkout (B9)', () => {
       const response = await asUser(
         app,
         admin,
-        'post',
-        `${API}/admin/orders/${order.id}/status`,
+        'patch',
+        `${API}/admin/orders/${order.id}`,
         { status: 'SHIPPED' },
       ).expect(403);
       expect(response.body.error.details.allowedFrom).toEqual(['PREPARING']);
@@ -379,7 +379,7 @@ describe('winner checkout (B9)', () => {
     it('will not prepare an order nobody has paid for', async () => {
       const { order } = await wonAuction();
 
-      await asUser(app, admin, 'post', `${API}/admin/orders/${order.id}/status`, {
+      await asUser(app, admin, 'patch', `${API}/admin/orders/${order.id}`, {
         status: 'PREPARING',
       }).expect(403);
     });
@@ -388,15 +388,15 @@ describe('winner checkout (B9)', () => {
       const { auction, order } = await wonAuction();
       expect(auction.id).toBeDefined();
       await prisma.order.update({ where: { id: order.id }, data: { status: 'PAID' } });
-      await asUser(app, admin, 'post', `${API}/admin/orders/${order.id}/status`, {
+      await asUser(app, admin, 'patch', `${API}/admin/orders/${order.id}`, {
         status: 'PREPARING',
       }).expect(200);
 
       const response = await asUser(
         app,
         admin,
-        'post',
-        `${API}/admin/orders/${order.id}/status`,
+        'patch',
+        `${API}/admin/orders/${order.id}`,
         { status: 'SHIPPED' },
       ).expect(409);
       expect(response.body.error.code).toBe('DELIVERY_DETAILS_REQUIRED');
@@ -405,7 +405,7 @@ describe('winner checkout (B9)', () => {
     it('records who moved it', async () => {
       const { order } = await paidOrder();
 
-      await asUser(app, admin, 'post', `${API}/admin/orders/${order.id}/status`, {
+      await asUser(app, admin, 'patch', `${API}/admin/orders/${order.id}`, {
         status: 'PREPARING',
       }).expect(200);
 
@@ -419,11 +419,11 @@ describe('winner checkout (B9)', () => {
     it('is admin-only', async () => {
       const { order } = await paidOrder();
 
-      await asUser(app, winner, 'post', `${API}/admin/orders/${order.id}/status`, {
+      await asUser(app, winner, 'patch', `${API}/admin/orders/${order.id}`, {
         status: 'PREPARING',
       }).expect(403);
       await request(app.getHttpServer())
-        .post(`${API}/admin/orders/${order.id}/status`)
+        .patch(`${API}/admin/orders/${order.id}`)
         .send({ status: 'PREPARING' })
         .expect(401);
     });
@@ -431,7 +431,7 @@ describe('winner checkout (B9)', () => {
     it('refuses a status that is not part of fulfilment', async () => {
       const { order } = await paidOrder();
 
-      await asUser(app, admin, 'post', `${API}/admin/orders/${order.id}/status`, {
+      await asUser(app, admin, 'patch', `${API}/admin/orders/${order.id}`, {
         status: 'FORFEITED',
       }).expect(400);
     });

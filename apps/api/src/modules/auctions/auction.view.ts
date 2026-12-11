@@ -1,4 +1,4 @@
-import type { Auction } from '@prisma/client';
+import type { Auction, Bid } from '@prisma/client';
 import type { AuctionStatus, FeedbackMode } from '@qedami/shared';
 
 /** One row in a public list. Deliberately small: lists are polled. */
@@ -98,5 +98,38 @@ export function toAdminView(auction: Auction, context: AuctionViewContext): Admi
     createdById: auction.createdById,
     createdAt: auction.createdAt.toISOString(),
     updatedAt: auction.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * One row of an auction's bid list, which staff may read only once the auction has
+ * stopped taking bids. The payer's name and number are here because the list is what
+ * a fraud question is answered from; nothing else about them is.
+ */
+export interface AdminBidRow {
+  id: string;
+  amountSantim: number;
+  status: string;
+  userId: string;
+  userFullName: string;
+  userPhone: string;
+  paymentId: string;
+  confirmedAt: string | null;
+  createdAt: string;
+}
+
+export function toAdminBidRow(
+  bid: Bid & { user: { id: string; fullName: string; phone: string } },
+): AdminBidRow {
+  return {
+    id: bid.id,
+    amountSantim: bid.amountSantim,
+    status: bid.status,
+    userId: bid.user.id,
+    userFullName: bid.user.fullName,
+    userPhone: bid.user.phone,
+    paymentId: bid.paymentId,
+    confirmedAt: bid.confirmedAt?.toISOString() ?? null,
+    createdAt: bid.createdAt.toISOString(),
   };
 }

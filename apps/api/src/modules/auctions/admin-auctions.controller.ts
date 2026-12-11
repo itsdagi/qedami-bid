@@ -22,7 +22,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthPrincipal } from '../auth/auth.types';
 import { AuctionsService } from './auctions.service';
-import type { AdminAuctionView } from './auction.view';
+import type { AdminAuctionView, AdminBidRow } from './auction.view';
 import { CancelAuctionDto, CreateAuctionDto, PresignUploadDto, UpdateAuctionDto } from './dto';
 
 class AdminListQuery extends CursorPageQuery {
@@ -51,6 +51,19 @@ export class AdminAuctionsController {
   @ApiOperation({ summary: 'One auction by id, with storage keys' })
   find(@Param('id', ParseUUIDPipe) id: string): Promise<AdminAuctionView> {
     return this.auctions.adminFind(id);
+  }
+
+  @Get(':id/bids')
+  @ApiOperation({
+    summary: 'The bid list — 403 BIDS_HIDDEN_UNTIL_CLOSE while the auction is taking bids',
+  })
+  bids(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: CursorPageQuery,
+    @CurrentUser() principal: AuthPrincipal,
+    @Req() req: Request,
+  ): Promise<Page<AdminBidRow>> {
+    return this.auctions.adminBids(id, actorOf(principal, req), query.cursor, query.limit);
   }
 
   @Post()

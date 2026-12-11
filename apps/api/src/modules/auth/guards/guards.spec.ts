@@ -2,6 +2,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ApiError } from '../../../common/errors/api-error';
+import { PrismaService } from '../../../infra/prisma.service';
 import { CsrfGuard } from './csrf.guard';
 import { RolesGuard } from './roles.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -96,25 +97,94 @@ describe('CsrfGuard', () => {
 });
 
 describe('RolesGuard', () => {
-  it('lets a route with no @Roles() through', () => {
-    const guard = new RolesGuard(reflectorReturning(undefined));
-    expect(guard.canActivate(contextFor({}))).toBe(true);
+  /**
+   * The guard re-reads the session on a role-guarded route, so the fake stands in for
+   * one row: who the account is now, not who the token says it was.
+   */
+  function prismaReturning(
+    session:
+      | { revokedAt: Date | null; expiresAt: Date; user: { role: string; status: string } }
+      | null,
+  ): PrismaService {
+    return {
+      session: { findUnique: async () => session },
+    } as unknown as PrismaService;
+  }
+
+  const live = (role: string, status = 'ACTIVE') => ({
+    revokedAt: null,
+    expiresAt: new Date(Date.now() + 60_000),
+    user: { role, status },
+  });
+
+  const principal = { id: 'u1', role: 'ADMIN', sessionId: 's1', viaBearer: false };
+
+  it('lets a route with no @Roles() through without touching the database', async () => {
+    const guard = new RolesGuard(reflectorReturning(undefined), prismaReturning(null));
+    await expect(guard.canActivate(contextFor({}))).resolves.toBe(true);
   });
 
   it('demands a signed-in caller when roles are required', async () => {
-    const guard = new RolesGuard(reflectorReturning(['ADMIN']));
+    const guard = new RolesGuard(reflectorReturning(['ADMIN']), prismaReturning(live('ADMIN')));
     await expect(codeOf(() => guard.canActivate(contextFor({})))).resolves.toBe('UNAUTHENTICATED');
   });
 
   it('refuses a caller whose role is not in the list', async () => {
-    const guard = new RolesGuard(reflectorReturning(['ADMIN']));
-    const context = contextFor({ user: { id: 'u1', role: 'USER' } });
+    const guard = new RolesGuard(reflectorReturning(['ADMIN']), prismaReturning(live('USER')));
+    const context = contextFor({ user: { ...principal, role: 'USER' } });
     await expect(codeOf(() => guard.canActivate(context))).resolves.toBe('FORBIDDEN');
   });
 
-  it('admits a caller whose role is in the list', () => {
-    const guard = new RolesGuard(reflectorReturning(['ADMIN', 'SUPPORT']));
-    expect(guard.canActivate(contextFor({ user: { id: 'u1', role: 'SUPPORT' } }))).toBe(true);
+  it('admits a caller whose role is in the list', async () => {
+    const guard = new RolesGuard(
+      reflectorReturning(['ADMIN', 'SUPPORT']),
+      prismaReturning(live('SUPPORT')),
+    );
+    await expect(
+      guard.canActivate(contextFor({ user: { ...principal, role: 'SUPPORT' } })),
+    ).resolves.toBe(true);
+  });
+
+  it('believes the database, not the token: a demoted admin is refused at once', async () => {
+    // The token still says ADMIN; the account was demoted a minute ago.
+    const guard = new RolesGuard(reflectorReturning(['ADMIN']), prismaReturning(live('SUPPORT')));
+    const request: FakeRequest = { user: { ...principal } };
+
+    await expect(codeOf(() => guard.canActivate(contextFor(request)))).resolves.toBe('FORBIDDEN');
+    expect(request.user).toMatchObject({ role: 'SUPPORT' });
+  });
+
+  it('refuses a suspended account holding a valid token', async () => {
+    const guard = new RolesGuard(
+      reflectorReturning(['ADMIN']),
+      prismaReturning(live('ADMIN', 'SUSPENDED')),
+    );
+    await expect(codeOf(() => guard.canActivate(contextFor({ user: { ...principal } })))).resolves.toBe(
+      'ACCOUNT_SUSPENDED',
+    );
+  });
+
+  it('refuses a session that has been revoked, or has expired', async () => {
+    const revoked = new RolesGuard(
+      reflectorReturning(['ADMIN']),
+      prismaReturning({ ...live('ADMIN'), revokedAt: new Date() }),
+    );
+    await expect(
+      codeOf(() => revoked.canActivate(contextFor({ user: { ...principal } }))),
+    ).resolves.toBe('UNAUTHENTICATED');
+
+    const expired = new RolesGuard(
+      reflectorReturning(['ADMIN']),
+      prismaReturning({ ...live('ADMIN'), expiresAt: new Date(Date.now() - 1000) }),
+    );
+    await expect(
+      codeOf(() => expired.canActivate(contextFor({ user: { ...principal } }))),
+    ).resolves.toBe('UNAUTHENTICATED');
+
+    const gone = new RolesGuard(reflectorReturning(['ADMIN']), prismaReturning(null));
+    await expect(
+      codeOf(() => gone.canActivate(contextFor({ user: { ...principal } }))),
+    ).resolves.toBe('UNAUTHENTICATED');
   });
 });
 

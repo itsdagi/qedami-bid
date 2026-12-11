@@ -368,14 +368,23 @@ describe('notifications (B11)', () => {
     });
 
     it('marks a message sent once the gateway takes it', async () => {
-      await notifications.notify(user.userId, 'ORDER_SHIPPED', { title: 'Samsung A55' });
+      const queued = await notifications.notify(user.userId, 'ORDER_SHIPPED', {
+        title: 'Samsung A55',
+      });
 
+      // `ORDER_SHIPPED` is not urgent, so a run after 22:00 Addis would queue it for
+      // 07:00 and this test would depend on the hour it is run at. Bring its turn
+      // forward and let the queue do what it would have done in the morning.
+      const text = queued.find((row) => row.channel === NotificationChannel.SMS);
+      await prisma.job.updateMany({
+        where: { uniqueKey: `${JobType.NOTIFICATION_SEND}:${text?.id}` },
+        data: { runAt: new Date(Date.now() - MINUTE) },
+      });
       await runner.runOnce();
 
-      const rows = await rowsFor(user.userId);
-      const text = rows.find((row) => row.channel === NotificationChannel.SMS);
-      expect(text?.status).toBe(NotificationStatus.SENT);
-      expect(text?.sentAt).not.toBeNull();
+      const sent = await prisma.notification.findUniqueOrThrow({ where: { id: text?.id } });
+      expect(sent.status).toBe(NotificationStatus.SENT);
+      expect(sent.sentAt).not.toBeNull();
       expect(lastSmsFor(app, user.phone)).toContain('on its way');
     });
   });
@@ -483,7 +492,9 @@ describe('notifications (B11)', () => {
       });
 
       const { OrdersService } = await import('../../src/modules/orders');
-      await app.get(OrdersService).setStatus(order.id, 'SHIPPED', 'Handover Friday', admin.id);
+      await app
+        .get(OrdersService)
+        .setStatus(order.id, { status: 'SHIPPED', trackingNote: 'Handover Friday' }, admin.id);
       await events.settled();
 
       const rows = await rowsFor(user.userId);

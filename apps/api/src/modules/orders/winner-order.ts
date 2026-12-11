@@ -65,3 +65,16 @@ export async function scheduleWinnerOrderJobs(
     );
   }
 }
+
+/**
+ * Stop watching an order that will never expire — one paid by hand (B12). The
+ * handlers both check the status and would do nothing anyway; cancelling means the
+ * queue does not carry rows whose answer is already known.
+ */
+export async function cancelWinnerOrderJobs(jobs: JobsService, orderId: string): Promise<void> {
+  await jobs.cancel(uniqueKeyFor(JobType.ORDER_EXPIRE, orderId));
+
+  for (const hours of REMINDER_HOURS_BEFORE_DUE) {
+    await jobs.cancel(`${uniqueKeyFor(JobType.ORDER_REMINDER, orderId)}:${hours}h`);
+  }
+}

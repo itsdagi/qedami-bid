@@ -56,3 +56,63 @@ export function toCheckoutView(payment: Payment & { bids: Bid[] }): CheckoutView
     bids: view.bids,
   };
 }
+
+/**
+ * What staff see. Richer than the owner's view — who paid, the provider's own id, the
+ * timestamps a support call turns on — and still no bid amounts beyond this payment's
+ * own, which the payer chose and already knows.
+ */
+export interface AdminPaymentView extends PaymentView {
+  userId: string;
+  userPhone: string;
+  userFullName: string;
+  txRef: string;
+  providerTxId: string | null;
+  payerPhone: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminPaymentEventView {
+  id: string;
+  source: string;
+  createdAt: string;
+  payload: unknown;
+}
+
+export interface AdminPaymentDetail extends AdminPaymentView {
+  events: AdminPaymentEventView[];
+}
+
+type AdminPaymentRow = Payment & {
+  bids: Bid[];
+  user: { id: string; phone: string; fullName: string };
+};
+
+export function toAdminPaymentView(payment: AdminPaymentRow): AdminPaymentView {
+  return {
+    ...toPaymentView(payment),
+    userId: payment.user.id,
+    userPhone: payment.user.phone,
+    userFullName: payment.user.fullName,
+    txRef: payment.txRef,
+    providerTxId: payment.providerTxId,
+    payerPhone: payment.payerPhone,
+    createdAt: payment.createdAt.toISOString(),
+    updatedAt: payment.updatedAt.toISOString(),
+  };
+}
+
+export function toAdminPaymentDetail(
+  payment: AdminPaymentRow & { events: { id: string; source: string; createdAt: Date; payload: unknown }[] },
+): AdminPaymentDetail {
+  return {
+    ...toAdminPaymentView(payment),
+    events: payment.events.map((event) => ({
+      id: event.id,
+      source: event.source,
+      createdAt: event.createdAt.toISOString(),
+      payload: event.payload,
+    })),
+  };
+}

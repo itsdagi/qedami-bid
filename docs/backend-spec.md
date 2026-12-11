@@ -1420,6 +1420,8 @@ and no staff member can see bid amounts while an auction is open.
 | Payments | `GET /admin/payments?status=&provider=`, `GET /admin/payments/:id` with its events, `POST /admin/payments/:id/verify` | SUPPORT |
 | Refunds | `GET /admin/refunds` (all `REFUND_PENDING`), `POST /admin/payments/:id/refunded` with `{ reference, note }` | ADMIN |
 | Orders | `GET /admin/orders?status=`, `PATCH /admin/orders/:id` with `{ status, trackingNote }`, `POST /admin/orders/:id/mark-paid` with `{ reference, note }` | ADMIN |
+<!-- B9 first shipped the status move as `POST /admin/orders/:id/status`; renamed to this
+     table's path on 2026-12-11, see ROADMAP under B12 -->
 | Exclusions | `POST /admin/users/:id/exclusion/lift` with `{ reason }` (B10 rules) | ADMIN |
 | Audit | `GET /admin/audit-logs?entityType=&entityId=&actorId=` | ADMIN |
 | Staff | `POST /admin/staff` (create SUPPORT or ADMIN), `PATCH /admin/staff/:id/role` | ADMIN |
@@ -1435,6 +1437,9 @@ and no staff member can see bid amounts while an auction is open.
 - **Audit log is append-only.** No update or delete endpoint; the trigger enforces it.
 - **Staff security.** Staff accounts need a second factor: an OTP by SMS on every staff
   login (purpose `LOGIN`). Staff sessions last 8 hours.
+  <!-- added 2026-12-11: a role-guarded route re-reads the role and the session from the
+       database rather than trusting the 15-minute access token, so a demotion or a
+       suspension takes effect at once — see ROADMAP under B12 -->
 
 ### Acceptance criteria
 

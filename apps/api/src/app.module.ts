@@ -17,6 +17,7 @@ import { LiveModule } from './modules/live/live.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { LimitsModule } from './modules/limits/limits.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -41,6 +42,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     BidsModule,
     ResultsModule,
     OrdersModule,
+    AdminModule,
     HealthModule,
   ],
 })

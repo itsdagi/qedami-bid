@@ -12,8 +12,8 @@ import { JobsService } from '../jobs';
 import { PaymentEventSource, PaymentVerificationService, PaymentsService } from '../payments';
 import { ResultsService, computeResult } from '../results';
 import { toOrderView, hasDelivery, type OrderView } from './order.view';
-import { scheduleWinnerOrderJobs, winnerOrderFields } from './winner-order';
-import type { DeliveryDto, FulfilmentStatus, PayOrderDto } from './dto';
+import { cancelWinnerOrderJobs, scheduleWinnerOrderJobs, winnerOrderFields } from './winner-order';
+import type { DeliveryDto, FulfilmentStatus, OrderStatusDto, PayOrderDto } from './dto';
 
 /** Which status an order may be moved to, and from where. */
 export const FULFILMENT_FLOW: Record<FulfilmentStatus, OrderStatus[]> = {
@@ -199,12 +199,9 @@ export class OrdersService {
    * `PAID → PREPARING → SHIPPED → DELIVERED`. Delivering the order completes the
    * auction: the prize has reached the person who won it, and nothing is left to do.
    */
-  async setStatus(
-    orderId: string,
-    status: FulfilmentStatus,
-    trackingNote: string | undefined,
-    actorId: string,
-  ): Promise<OrderView> {
+  async setStatus(orderId: string, dto: OrderStatusDto, actorId: string): Promise<OrderView> {
+    const { status, trackingNote, identityChecked } = dto;
+
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: ORDER_INCLUDE,
@@ -252,7 +249,12 @@ export class OrdersService {
           entityType: AuditEntity.ORDER,
           entityId: orderId,
           before: { status: order.status },
-          after: { status, trackingNote: trackingNote ?? order.trackingNote },
+          after: {
+            status,
+            trackingNote: trackingNote ?? order.trackingNote,
+            // B9 asks that the handover check be recorded, and only that it happened.
+            ...(status === 'DELIVERED' ? { identityChecked: identityChecked === true } : {}),
+          },
         },
         tx,
       );
@@ -268,6 +270,85 @@ export class OrdersService {
       });
     }
 
+    return toOrderView(updated);
+  }
+
+  /** `GET /admin/orders`, newest first, optionally narrowed by status. */
+  async adminList(
+    status: OrderStatus | undefined,
+    cursor?: string,
+    limit?: number,
+  ): Promise<Page<OrderView>> {
+    const take = pageSize(limit);
+
+    const rows = await this.prisma.order.findMany({
+      where: status ? { status } : {},
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      include: ORDER_INCLUDE,
+    });
+
+    const page = buildPage(rows, take);
+    return { data: page.data.map(toOrderView), meta: page.meta };
+  }
+
+  /**
+   * Paid outside the providers. B9 flagged the case: a wallet has a minimum
+   * transaction amount, and a prize can be worth less than it, so the winner pays in
+   * cash or by bank transfer and an admin records the reference.
+   *
+   * No `Payment` row is written — no provider took this money, and inventing one would
+   * put a fiction in the ledger the reconciler reads. The audit entry is the record,
+   * which is why the reference is required.
+   */
+  async markPaid(
+    orderId: string,
+    input: { reference: string; note?: string },
+    actorId: string,
+  ): Promise<OrderView> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: ORDER_INCLUDE,
+    });
+    if (!order) throw ApiError.notFound('Order');
+
+    if (order.status !== OrderStatus.AWAITING_PAYMENT) {
+      throw new ApiError(
+        ErrorCode.FORBIDDEN,
+        `An order that is ${order.status} cannot be marked paid`,
+        { status: order.status },
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.PAID },
+        include: ORDER_INCLUDE,
+      });
+
+      await this.audit.record(
+        {
+          actorId,
+          action: AuditAction.ORDER_MARKED_PAID,
+          entityType: AuditEntity.ORDER,
+          entityId: orderId,
+          before: { status: order.status },
+          after: {
+            status: OrderStatus.PAID,
+            totalSantim: order.totalSantim,
+            reference: input.reference,
+            note: input.note ?? null,
+          },
+        },
+        tx,
+      );
+
+      return row;
+    });
+
+    await cancelWinnerOrderJobs(this.jobs, orderId);
     return toOrderView(updated);
   }
 

@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { createTestApp, closeApp } from '../utils/test-app';
 import { PrismaService } from '../../src/infra/prisma.service';
+import { otpCodeFor } from '../utils/auth';
 
 const run = promisify(execFile);
 const apiRoot = resolve(__dirname, '../..');
@@ -52,9 +53,20 @@ describe('seed (B1)', () => {
     expect(admin.passwordHash.startsWith('$argon2id$')).toBe(true);
     expect(admin.phoneVerifiedAt).not.toBeNull();
 
-    const loggedIn = await request(app.getHttpServer())
+    // The seeded account is staff, so the password alone is not a login (B12).
+    const firstStep = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ phone: '+251911000001', password: 'Qedami-Dev-4417' })
+      .expect(401);
+    expect(firstStep.body.error.code).toBe('STAFF_OTP_REQUIRED');
+
+    const loggedIn = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        phone: '+251911000001',
+        password: 'Qedami-Dev-4417',
+        code: otpCodeFor(app, '+251911000001'),
+      })
       .expect(200);
     expect(loggedIn.body.user).toMatchObject({ role: 'ADMIN', phone: '+251911000001' });
 
