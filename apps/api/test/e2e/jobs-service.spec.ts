@@ -141,6 +141,7 @@ describe('JobsService (B4, grows in B14)', () => {
         expect.arrayContaining([
           JobType.AUCTION_OPEN,
           JobType.AUCTION_CLOSE,
+          JobType.AUCTION_RESULT,
           JobType.PAYMENT_EXPIRE,
           JobType.PAYMENT_REFUND,
         ]),
@@ -148,8 +149,9 @@ describe('JobsService (B4, grows in B14)', () => {
     });
 
     it('has no handler for the sections that are not built yet', () => {
-      // `auction.result` is queued by B4's publish and run by B7.
-      expect(jobs.handlerFor(JobType.AUCTION_RESULT)).toBeUndefined();
+      // In the catalogue, but B11's: a job of this type waits instead of failing.
+      expect(jobs.handlerFor('notification.send')).toBeUndefined();
+      expect(jobs.registeredTypes()).not.toContain('notification.send');
     });
 
     it('lists the sweepers and reconcilers as recurring tasks', () => {
@@ -211,7 +213,7 @@ describe('JobsService (B4, grows in B14)', () => {
         { auctionId: 'later' },
         { runAt: new Date(Date.now() + 60 * 60 * 1000) },
       );
-      await jobs.enqueue(JobType.AUCTION_RESULT, { auctionId: 'no-handler' });
+      await jobs.enqueue('notification.send', { auctionId: 'no-handler' });
 
       const claimed = await runner.claim(jobs.registeredTypes(), 10);
 

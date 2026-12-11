@@ -957,6 +957,122 @@
         ]
       }
     },
+    "/api/v1/auctions/{id}/results": {
+      "get": {
+        "operationId": "ResultsController_find",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The last amountSantim on the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 200,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The winner, the totals and the amount distribution",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/auctions/{id}/results/bids.csv": {
+      "get": {
+        "operationId": "ResultsController_csv",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "The confirmed bid set this result was computed from",
+        "tags": [
+          "results"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions/{id}/results/dry-run": {
+      "post": {
+        "operationId": "AdminResultsController_dryRun",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Compute a closed auction’s result without saving it",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions/{id}/results/force": {
+      "post": {
+        "operationId": "AdminResultsController_force",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Publish a result now, treating unresolved payments as late",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "HealthController_getHealth",

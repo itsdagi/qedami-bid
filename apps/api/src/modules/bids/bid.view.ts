@@ -1,5 +1,5 @@
 import type { Auction, Bid, Payment } from '@prisma/client';
-import type { BidFeedback, BidStatus } from '@qedami/shared';
+import type { BidFeedback, BidOutcome, BidStatus } from '@qedami/shared';
 
 /** One of the caller's own bids. Nobody ever sees another bidder's amounts. */
 export interface MyBidView {
@@ -11,6 +11,11 @@ export interface MyBidView {
    * until B8 computes it, and null for a `BLIND` auction until results.
    */
   feedback: BidFeedback | null;
+  /**
+   * The final word once the auction is resulted: `WON`, `UNIQUE_NOT_LOWEST`,
+   * `NOT_UNIQUE`, `LATE` or `EXPIRED`. Null until then (B7).
+   */
+  outcome: BidOutcome | null;
   createdAt: string;
   confirmedAt: string | null;
   paymentId: string;
@@ -19,12 +24,16 @@ export interface MyBidView {
 
 type BidWithPayment = Bid & { payment: Pick<Payment, 'status'> };
 
-export function toMyBidView(bid: BidWithPayment): MyBidView {
+export function toMyBidView(
+  bid: BidWithPayment,
+  outcomes: Map<string, BidOutcome> = new Map(),
+): MyBidView {
   return {
     id: bid.id,
     amountSantim: bid.amountSantim,
     status: bid.status,
     feedback: null,
+    outcome: outcomes.get(bid.id) ?? null,
     createdAt: bid.createdAt.toISOString(),
     confirmedAt: bid.confirmedAt?.toISOString() ?? null,
     paymentId: bid.paymentId,
@@ -50,7 +59,10 @@ export interface MyBidsGroup {
   bids: MyBidView[];
 }
 
-export function toMyBidsGroup(auction: Auction & { bids: BidWithPayment[] }): MyBidsGroup {
+export function toMyBidsGroup(
+  auction: Auction & { bids: BidWithPayment[] },
+  outcomes: Map<string, BidOutcome> = new Map(),
+): MyBidsGroup {
   return {
     id: auction.id,
     auction: {
@@ -62,6 +74,6 @@ export function toMyBidsGroup(auction: Auction & { bids: BidWithPayment[] }): My
       closesAt: auction.closesAt.toISOString(),
       resultsAt: auction.resultsAt.toISOString(),
     },
-    bids: auction.bids.map(toMyBidView),
+    bids: auction.bids.map((bid) => toMyBidView(bid, outcomes)),
   };
 }

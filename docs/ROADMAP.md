@@ -11,7 +11,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B4 | Auctions and lifecycle | Admin CRUD + publish/cancel, timed state machine, public list and detail | B1, B2 | ✅ 2026-12-10 |
 | B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ✅ 2026-12-11 |
 | B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ✅ 2026-12-11 |
-| B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ☐ |
+| B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ✅ 2026-12-11 |
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ☐ |
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ☐ |
 | B10 | Responsible participation | Spending limits, 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ☐ |
@@ -401,6 +401,86 @@ Carried forward from B6:
   an auction is resulted, which `/me/bids?tab=past` will want to show.
 - `POST /auctions/:id/bids` has no rate limit of its own. The counters are in place from
   B2 and B13 is where the per-endpoint limits are set.
+
+## B7 — done (2026-12-11)
+
+All seven acceptance criteria pass; 620 tests green (`pnpm test`: 594 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| The worked example gives Kebede the win at 137 | `src/modules/results/compute-result.spec.ts`, `test/e2e/results-job.spec.ts` |
+| Every edge case in the table has its own test | `compute-result.spec.ts` (the rule) and `results-job.spec.ts` (the same case against the database) |
+| 1,000 random bid sets match a brute-force version and the SQL cross-check | `compute-result.spec.ts` (property test), `results-job.spec.ts` ("the SQL cross-check") |
+| A payment reported paid ten seconds before `closesAt` is confirmed and counted | `test/e2e/results-job.spec.ts` |
+| Running the job twice in parallel creates one `AuctionResult` and one `Order` | `test/e2e/results-job.spec.ts` ("two workers at once") |
+| `bidSetHash` recomputed from `bids.csv` matches | `test/e2e/results-public.spec.ts`, `compute-result.spec.ts` |
+| Dry-run on an `OPEN` auction returns 409 | `test/e2e/results-public.spec.ts` |
+
+Endpoints: `GET /auctions/:id/results`, `GET /auctions/:id/results/bids.csv`,
+`POST /admin/auctions/:id/results/dry-run`, `POST /admin/auctions/:id/results/force`.
+`GET /auctions/:id/my-bids` and `GET /me/bids` now carry each bid's `outcome`.
+
+The rule itself is `computeResult` in `compute-result.ts`: no clock, no database, no
+randomness. Given the same bids it returns the same winner for ever, which is what makes
+a published result checkable by anyone — and why the one thing published alongside the
+winner is a hash of exactly the bids it was computed from.
+
+Also proven: uniqueness is counted before eligibility, so a suspended bidder's bid still
+makes that amount unavailable to everyone else; a confirmed fraud flag costs a bidder the
+win while a cleared one costs nothing; `LATE`, `EXPIRED` and `REFUNDED` bids are ignored
+completely; the result waits rather than publishes while a payment is unresolved, and
+tells staff once that has gone on for two hours; nothing is published and staff are
+alerted when the two answers disagree; and no endpoint reveals who bid what — the
+distribution and the CSV carry amounts and bid ids only, and the winner is named
+`Kebede A.` with a masked number.
+
+Decisions taken in B7:
+
+- **The advisory lock is a transaction lock, not a session one.** Prisma runs on a
+  connection pool, so a session-level `pg_advisory_lock` can be taken on one connection
+  and released on another; only inside an interactive transaction is the connection the
+  same for every statement. `pg_try_advisory_xact_lock` inside the computing transaction
+  is what the specification asks for and the only kind that is sound here.
+  **This also means B1's cron-runner lock is weaker than it looks** — it survives only
+  because the cron process exits every minute and Postgres releases the lock with the
+  connection. B14 should move it into a transaction or hold a dedicated client.
+- The loser of the lock leaves rather than waits. Three things make that safe: the
+  conditional `CLOSED →` update, `AuctionResult`'s primary key, and the fact that both
+  runs would compute the same answer anyway.
+- The computing transaction is `REPEATABLE READ`, so the hash describes exactly the bid
+  set the winner came from, even if a payment is confirmed mid-computation.
+- **A forced run settles what it can first, then publishes without the rest.** It does
+  not mark the stranded payments as late itself: we do not know whether that money ever
+  arrived, and guessing would queue a refund for a payment that was never paid.
+  Reconciliation keeps verifying them, and when the provider finally answers the
+  timestamp is past `closesAt`, so B5 marks the bids `LATE` and refunds by itself.
+- `fallbackRank` is 0 on every result B7 writes. Skipping an ineligible bidder does not
+  make the winner a fallback — the field counts forfeits, which is B9's business.
+- `REFUNDED` and `DISQUALIFIED` bids get no `outcome`. None of the five words the
+  specification lists fits them, and their status already says what happened.
+- The distribution is paged by amount rather than by row id: a published result's bid
+  set cannot change, so the amount is a stable cursor.
+- A result that is not out yet is `BIDS_HIDDEN_UNTIL_CLOSE` (403), not 404: the auction
+  plainly exists, and the reason the reader cannot see a result is that there is none.
+
+Carried forward from B7:
+
+- **`fast-check` could not be installed**, so the property-based criterion is met with a
+  seeded generator instead: the same 1,000 random bid sets, compared against a
+  brute-force reading of the rule written a different way, with the seed printed on
+  failure so any case reproduces. The package manager cannot add a dependency in this
+  environment (it hangs resolving the workspace, and `--offline` is missing metadata for
+  unrelated packages). Swapping in `fc.property` later is a change to that one block.
+- The fallback list `ranked` may name the same bidder twice, because a bidder with
+  several unique amounts appears once per amount. The rules table says only their lowest
+  can win, so **B9 must decide whether a forfeiting winner can be their own fallback** —
+  the specification's pure function, which is reproduced verbatim here, does not.
+- Ineligibility reads `FraudFlag.outcome = 'CONFIRMED'`. B13 owns those rows and should
+  confirm that is the right signal when it builds them.
+- Announcing is an event only: `auction.resulted` is published after commit, and B11
+  adds the SMS to the winner and the in-app notice to every participant.
+- `AuctionResult.publishedAt` is set at the same moment as `computedAt`. A delay between
+  computing and publishing would need an admin step, which nothing asks for yet.
 
 ## Phases (matching the frontend spec)
 

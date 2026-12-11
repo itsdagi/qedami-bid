@@ -239,20 +239,22 @@ describe('auction lifecycle (B4)', () => {
 
     it('does not touch a job type nothing can run yet', async () => {
       const auction = await createAuctionRow(prisma, { status: 'CLOSED' });
+      // `notification.send` is in the catalogue but belongs to B11.
+      const future = 'notification.send';
       await prisma.job.create({
         data: {
-          type: JobType.AUCTION_RESULT,
+          type: future,
           payload: { auctionId: auction.id },
           runAt: new Date(Date.now() - 1_000),
-          uniqueKey: uniqueKeyFor(JobType.AUCTION_RESULT, auction.id),
+          uniqueKey: uniqueKeyFor(future, auction.id),
         },
       });
 
       const summary = await runner.runOnce();
 
       expect(summary.jobsProcessed).toBe(0);
-      // B7 registers the handler; until then the row waits, attempts untouched.
-      const job = await prisma.job.findFirstOrThrow({ where: { type: JobType.AUCTION_RESULT } });
+      // Until that section registers a handler the row waits, attempts untouched.
+      const job = await prisma.job.findFirstOrThrow({ where: { type: future } });
       expect(job.status).toBe('PENDING');
       expect(job.attempts).toBe(0);
     });

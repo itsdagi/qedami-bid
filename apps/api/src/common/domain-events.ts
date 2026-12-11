@@ -15,6 +15,7 @@ export const DomainEvent = {
   PAYMENT_FAILED: 'payment.failed',
   PAYMENT_EXPIRED: 'payment.expired',
   PAYMENT_REFUNDED: 'payment.refunded',
+  AUCTION_RESULTED: 'auction.resulted',
 } as const;
 export type DomainEvent = (typeof DomainEvent)[keyof typeof DomainEvent];
 

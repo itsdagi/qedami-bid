@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuctionsModule } from '../auctions/auctions.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { ResultsModule } from '../results/results.module';
 import { UsersModule } from '../users/users.module';
 import { BidsController, MeBidsController } from './bids.controller';
 import { BidsService } from './bids.service';
@@ -11,7 +12,7 @@ import { BidsService } from './bids.service';
  * into a second copy here.
  */
 @Module({
-  imports: [PaymentsModule, UsersModule, AuctionsModule],
+  imports: [PaymentsModule, UsersModule, AuctionsModule, ResultsModule],
   controllers: [BidsController, MeBidsController],
   providers: [BidsService],
   exports: [BidsService],

@@ -15,6 +15,7 @@ import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import type { CheckoutView } from '../payments/payment.view';
+import { PublicResultsService } from '../results/public-results.service';
 import { EligibilityService } from '../users/eligibility.service';
 import { checkAmounts, repeatedAmounts } from './bid-amounts';
 import { toMyBidView, toMyBidsGroup, type MyBidView, type MyBidsGroup } from './bid.view';
@@ -52,6 +53,7 @@ export class BidsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
+    private readonly results: PublicResultsService,
     private readonly eligibility: EligibilityService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
@@ -163,13 +165,17 @@ export class BidsService {
     });
     if (!auction) throw ApiError.notFound('Auction');
 
-    const bids = await this.prisma.bid.findMany({
-      where: { auctionId, userId },
-      orderBy: [{ amountSantim: 'asc' }, { id: 'asc' }],
-      include: { payment: { select: { status: true } } },
-    });
+    const [bids, outcomes] = await Promise.all([
+      this.prisma.bid.findMany({
+        where: { auctionId, userId },
+        orderBy: [{ amountSantim: 'asc' }, { id: 'asc' }],
+        include: { payment: { select: { status: true } } },
+      }),
+      // Empty until the auction is resulted (B7).
+      this.results.outcomesFor(auctionId, userId),
+    ]);
 
-    return { data: bids.map(toMyBidView) };
+    return { data: bids.map((bid) => toMyBidView(bid, outcomes)) };
   }
 
   /** `GET /me/bids`: the caller's bids grouped by auction, newest close first. */
@@ -196,7 +202,14 @@ export class BidsService {
     });
 
     const page = buildPage(auctions, take);
-    return { data: page.data.map(toMyBidsGroup), meta: page.meta };
+
+    const groups = await Promise.all(
+      page.data.map(async (row) =>
+        toMyBidsGroup(row, await this.results.outcomesFor(row.id, userId)),
+      ),
+    );
+
+    return { data: groups, meta: page.meta };
   }
 
   // --- internals ------------------------------------------------------------
