@@ -14,7 +14,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ✅ 2026-12-11 |
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ✅ 2026-12-11 |
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ✅ 2026-12-11 |
-| B10 | Responsible participation | Spending limits, 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ✅ 2026-12-11 |
+| B10 | Responsible participation | Spending limits (weekly, monthly), 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ✅ 2026-12-11 |
 | B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ☐ |
 | B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ☐ |
 | B13 | Security and anti-fraud | Postgres rate limits, fraud signals, security checklist | B2–B12 | ☐ |
@@ -626,12 +626,17 @@ Carried forward from B9:
 
 ## B10 — done (2026-12-11)
 
-All five acceptance criteria pass; 754 tests green (`pnpm test`: 728 API + 26 shared).
+All five acceptance criteria pass; 753 tests green (`pnpm test`: 727 API + 26 shared).
+
+> **Changed after B10 shipped, on 2026-12-11: there is no daily cap.** The product
+> decision is that the shortest period a user can limit themselves over is a week. The
+> criteria below are therefore proven against the weekly cap, which does exactly the work
+> the daily one did. See "No daily spending cap" at the end of this section.
 
 | Criterion | Proven by |
 |---|---|
-| A daily limit of ETB 300 with an ETB 100 fee fails a 4-amount bid with `remainingSantim: 30000` | `test/e2e/limits.spec.ts` |
-| Raising the daily limit from 300 to 1,000 keeps 300 in force for 24 hours | `test/e2e/limits.spec.ts` |
+| A weekly limit of ETB 300 with an ETB 100 fee fails a 4-amount bid with `remainingSantim: 30000` | `test/e2e/limits.spec.ts` |
+| Raising the weekly limit from 300 to 1,000 keeps 300 in force for 24 hours | `test/e2e/limits.spec.ts` |
 | Lowering it from 1,000 to 200 applies immediately | `test/e2e/limits.spec.ts` |
 | A user on a 7-day break gets 403 `SELF_EXCLUDED` but can still pay a winner order | `test/e2e/exclusions.spec.ts` |
 | A user cannot end their own self-exclusion through any endpoint | `test/e2e/exclusions.spec.ts` |
@@ -644,8 +649,8 @@ The rule the whole section turns on: tightening applies at once, loosening waits
 Somebody who has just spent more than they meant to must not be able to raise their own
 ceiling in the same minute, and a tighter cap cancels a loosening that has not landed.
 
-Also proven: the periods are calendar periods in Addis Ababa, so a daily cap resets at
-local midnight rather than at midnight UTC or 24 hours after the last bid; an open
+Also proven: the periods are calendar periods in Addis Ababa, so a weekly cap resets at
+local midnight on Monday rather than at midnight UTC or seven days after the last bid; an open
 checkout counts as spent, because it is money already committed, while a refunded
 payment does not; the most binding period is the one reported; a break can be made
 longer but never shorter; self-exclusion signs every other device out and leaves the one
@@ -676,6 +681,36 @@ Decisions taken in B10:
   on bidding, and withholding a prize they already won would be a punishment, not a
   protection.
 
+### No daily spending cap (2026-12-11)
+
+The platform offers a weekly and a monthly cap and nothing shorter. This is a departure
+from `docs/backend-spec.md`, which lists `DAILY` in `LimitPeriod` (line 291) and writes
+two of B10's acceptance criteria against a daily limit; the spec carries a note pointing
+here.
+
+What changed:
+
+- `LimitPeriod` is `WEEKLY | MONTHLY`, in `packages/shared/src/enums.ts` and in the Prisma
+  schema. Migration `20261211120000_drop_daily_limit_period` deletes any `DAILY` row and
+  rebuilds the Postgres enum, which cannot have a value removed in place.
+- `PUT /me/limits` takes `{ weekly?, monthly? }`. A request naming `daily` is now a 400
+  from the validation pipe, like any other unknown field — an old client fails loudly
+  instead of silently setting nothing.
+- `GET /me/limits` returns two rows, not three. Any frontend that indexes that array by
+  position needs checking.
+- Deleting a user's daily row only ever widens what they may spend, so no migration path
+  was needed for someone mid-period; their weekly and monthly caps are untouched.
+
+Everything else holds unchanged: tightening applies at once, loosening waits 24 hours, an
+open checkout counts as spent, and `check` reports the period with least room left.
+
+Proven by the 20-check smoke run against the built server (`node dist/main.js` plus two
+real `node dist/cron.js` passes): the limits view offers only a week and a month, a
+request naming `daily` is refused, a weekly cap of ETB 300 refuses a 4-amount bid at
+`remainingSantim: 30000` and is then spent to the santim, a raise waits while a lower cap
+applies at once, `enum_range(NULL::"LimitPeriod")` is `{WEEKLY,MONTHLY}`, and the waiting
+raise lands on the next cron pass.
+
 Carried forward from B10:
 
 - **Marketing notifications must stop while a user is excluded.** B11 owns the sending,
@@ -688,6 +723,9 @@ Carried forward from B10:
 - Nothing warns a user who is approaching a cap. The numbers for it are in
   `GET /me/limits` (`spentSantim`, `remainingSantim`), so this is a frontend choice
   rather than missing backend work.
+- The frontend spec (F1–F15, not yet imported) may still describe a daily cap. Whatever
+  reads `GET /me/limits` must take the periods from the response rather than assume
+  three.
 
 ## Phases (matching the frontend spec)
 

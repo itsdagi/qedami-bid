@@ -46,7 +46,7 @@ product is HuluBid.
 | No unique amount | No winner. The auction ends as `NO_WINNER`. There is never a draw or lottery. |
 | Winner payment | The winner pays the winning amount plus the auction's delivery fee within 48 hours of results |
 | Late payments | A payment the provider confirms after `closesAt` does not create a valid bid. It is refunded (see B5). |
-| Responsible play | Daily, weekly and monthly spending limits, breaks and self-exclusion. Lowering a limit is immediate; raising it waits 24 hours. |
+| Responsible play | Weekly and monthly spending limits, breaks and self-exclusion. Lowering a limit is immediate; raising it waits 24 hours. |
 | Age | 18+. Date of birth is collected at registration and checked. |
 
 ### Worked example
@@ -288,7 +288,7 @@ enum PaymentPurpose{ ENTRY_FEE WINNER_ORDER }
 enum PaymentStatus { CREATED PENDING PAID FAILED EXPIRED REFUND_PENDING REFUNDED }
 enum Provider      { MOCK CHAPA TELEBIRR CBE_BIRR }
 enum OrderStatus   { AWAITING_PAYMENT PAID PREPARING SHIPPED DELIVERED FORFEITED }
-enum LimitPeriod   { DAILY WEEKLY MONTHLY }
+enum LimitPeriod   { WEEKLY MONTHLY } // changed 2026-12-11: no daily cap, see ROADMAP "No daily spending cap"
 enum ExclusionType { BREAK SELF_EXCLUSION }
 
 model User {
@@ -1310,9 +1310,13 @@ Public results always show the current winner, plus `"fallbackRank": 1`.
 
 ## B10 — Responsible participation: limits, breaks and self-exclusion
 
-**Goal.** Users can cap what they spend on entry fees per day, week and month, take a break,
+**Goal.** Users can cap what they spend on entry fees per week and per month, take a break,
 or exclude themselves. Lowering a limit or starting a break takes effect at once; loosening
 it never does.
+
+> **Changed 2026-12-11, after B10 shipped: there is no daily cap.** The shortest period a
+> user can limit themselves over is a week. The edits in this section follow from that
+> decision; see "No daily spending cap" in `docs/ROADMAP.md`.
 
 **Depends on.** B3, B6.
 
@@ -1321,7 +1325,7 @@ it never does.
 - `GET /me/limits` → for each period: `amountSantim` (or null for no limit), `spentSantim`
   in the current period, `remainingSantim`, and any pending increase with
   `pendingEffectiveAt`.
-- `PUT /me/limits` with `{ daily?, weekly?, monthly? }` in santim, null to remove.
+- `PUT /me/limits` with `{ weekly?, monthly? }` in santim, null to remove.
   - A lower value (or a new limit where there was none) applies immediately.
   - A higher value, or removing a limit, is saved as `pendingSantim` with
     `pendingEffectiveAt = now + 24 h`. A job applies it then. A new lower value cancels any
@@ -1333,8 +1337,8 @@ it never does.
 - Neither a break nor a self-exclusion can be shortened or cancelled by the user. An
   indefinite self-exclusion can be lifted only by support after at least 6 months, at the
   user's written request, with an audit entry.
-- **Periods** are calendar periods in Africa/Addis_Ababa: day from 00:00, week from Monday
-  00:00, month from the 1st.
+- **Periods** are calendar periods in Africa/Addis_Ababa: week from Monday 00:00, month
+  from the 1st.
 - **Spent** = the sum of `ENTRY_FEE` payments that are `PAID`, `PENDING` or `CREATED` with
   `createdAt` in the period. Refunded payments do not count.
 - **While excluded:** the user can log in, view results and their history, and pay for a
@@ -1343,9 +1347,9 @@ it never does.
 
 ### Acceptance criteria
 
-- [ ] With a daily limit of ETB 300 and an entry fee of ETB 100, a 4-amount bid fails with
+- [ ] With a weekly limit of ETB 300 and an entry fee of ETB 100, a 4-amount bid fails with
       `remainingSantim: 30000`.
-- [ ] Raising the daily limit from 300 to 1,000 ETB keeps 300 in force for 24 hours.
+- [ ] Raising the weekly limit from 300 to 1,000 ETB keeps 300 in force for 24 hours.
 - [ ] Lowering it from 1,000 to 200 ETB applies immediately.
 - [ ] A user on a 7-day break gets 403 `SELF_EXCLUDED` on bidding but can still pay a winner order.
 - [ ] A user cannot end their own self-exclusion through any endpoint.

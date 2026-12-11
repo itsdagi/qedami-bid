@@ -56,7 +56,7 @@ export interface LimitBreach {
 }
 
 /**
- * Spending limits on entry fees. A user may cap what they spend per day, week and month.
+ * Spending limits on entry fees. A user may cap what they spend per week and per month.
  *
  * The rule that makes this worth having: tightening takes effect at once, loosening
  * waits a day. Somebody who has just lost more than they meant to must not be able to
@@ -165,7 +165,7 @@ export class LimitsService {
     const asked = requestedChanges(dto);
 
     if (asked.length === 0) {
-      throw ApiError.validation('Name at least one of daily, weekly or monthly');
+      throw ApiError.validation('Name at least one of weekly or monthly');
     }
 
     for (const { period, amountSantim } of asked) {
@@ -313,7 +313,6 @@ export class LimitsService {
  */
 function requestedChanges(dto: SetLimitsDto): { period: LimitPeriod; amountSantim: number | null }[] {
   const wanted: [LimitPeriod, number | null | undefined][] = [
-    [LimitPeriod.DAILY, dto.daily],
     [LimitPeriod.WEEKLY, dto.weekly],
     [LimitPeriod.MONTHLY, dto.monthly],
   ];

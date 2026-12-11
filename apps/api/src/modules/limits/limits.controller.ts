@@ -26,7 +26,7 @@ export class LimitsController {
 
   /** Tightening applies now; loosening waits a day. */
   @Put('limits')
-  @ApiOperation({ summary: 'Set or remove your daily, weekly and monthly caps' })
+  @ApiOperation({ summary: 'Set or remove your weekly and monthly caps' })
   set(@CurrentUser('id') userId: string, @Body() dto: SetLimitsDto): Promise<LimitsView> {
     return this.limits.set(userId, dto);
   }

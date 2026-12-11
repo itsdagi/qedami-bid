@@ -5,16 +5,14 @@ import { addisToday } from '../auth/age';
 /**
  * Where each spending period begins, as a UTC instant.
  *
- * The periods are calendar periods in Addis Ababa, not rolling 24-hour windows: a daily
- * limit resets at midnight here, a weekly one on Monday, a monthly one on the 1st. That
- * is what a person means by "per day", and it is the only reading that cannot be gamed
- * by bidding at 23:59.
+ * The periods are calendar periods in Addis Ababa, not rolling windows: a weekly limit
+ * resets on Monday at midnight here, a monthly one on the 1st. That is what a person
+ * means by "per week", and it is the only reading that cannot be gamed by bidding just
+ * before the window would have rolled.
  */
 export function periodStart(period: LimitPeriod, now: Date): Date {
   const today = addisToday(now);
   const midnight = addisMidnight(today.year, today.month, today.day);
-
-  if (period === LimitPeriod.DAILY) return midnight;
 
   if (period === LimitPeriod.WEEKLY) {
     // The weekday of the Addis calendar date, read off a date built in UTC.
@@ -27,11 +25,7 @@ export function periodStart(period: LimitPeriod, now: Date): Date {
 }
 
 /** Every period a limit can be set for, tightest first. */
-export const LIMIT_PERIODS: LimitPeriod[] = [
-  LimitPeriod.DAILY,
-  LimitPeriod.WEEKLY,
-  LimitPeriod.MONTHLY,
-];
+export const LIMIT_PERIODS: LimitPeriod[] = [LimitPeriod.WEEKLY, LimitPeriod.MONTHLY];
 
 /**
  * The UTC instant of midnight in Addis Ababa on a given calendar date.

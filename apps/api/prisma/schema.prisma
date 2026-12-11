@@ -93,7 +93,6 @@ enum OrderStatus {
 }
 
 enum LimitPeriod {
-  DAILY
   WEEKLY
   MONTHLY
 }

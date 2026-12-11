@@ -824,7 +824,7 @@
             "description": ""
           }
         },
-        "summary": "Set or remove your daily, weekly and monthly caps",
+        "summary": "Set or remove your weekly and monthly caps",
         "tags": [
           "limits"
         ]
@@ -1898,16 +1898,11 @@
       "SetLimitsDto": {
         "type": "object",
         "properties": {
-          "daily": {
+          "weekly": {
             "type": "object",
             "nullable": true,
             "minimum": 100,
             "example": 30000
-          },
-          "weekly": {
-            "type": "object",
-            "nullable": true,
-            "minimum": 100
           },
           "monthly": {
             "type": "object",

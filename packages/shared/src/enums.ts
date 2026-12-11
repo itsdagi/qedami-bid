@@ -105,7 +105,8 @@ export const OrderStatus = {
 } as const;
 export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
 
-export const LimitPeriod = { DAILY: 'DAILY', WEEKLY: 'WEEKLY', MONTHLY: 'MONTHLY' } as const;
+/** No daily cap: the shortest period a user can limit themselves over is a week. */
+export const LimitPeriod = { WEEKLY: 'WEEKLY', MONTHLY: 'MONTHLY' } as const;
 export type LimitPeriod = (typeof LimitPeriod)[keyof typeof LimitPeriod];
 
 export const ExclusionType = { BREAK: 'BREAK', SELF_EXCLUSION: 'SELF_EXCLUSION' } as const;

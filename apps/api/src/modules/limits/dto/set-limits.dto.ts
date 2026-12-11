@@ -17,14 +17,6 @@ export class SetLimitsDto {
   @Type(() => Number)
   @IsInt()
   @Min(MIN_LIMIT_SANTIM)
-  daily?: number | null;
-
-  @ApiPropertyOptional({ nullable: true, minimum: MIN_LIMIT_SANTIM })
-  @IsOptional()
-  @ValidateIf((_object, value) => value !== null)
-  @Type(() => Number)
-  @IsInt()
-  @Min(MIN_LIMIT_SANTIM)
   weekly?: number | null;
 
   @ApiPropertyOptional({ nullable: true, minimum: MIN_LIMIT_SANTIM })

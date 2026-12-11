@@ -72,7 +72,6 @@ describe('spending limits (B10)', () => {
         .expect('Cache-Control', 'private, no-store');
 
       expect(response.body.limits.map((row: { period: string }) => row.period)).toEqual([
-        'DAILY',
         'WEEKLY',
         'MONTHLY',
       ]);
@@ -88,13 +87,13 @@ describe('spending limits (B10)', () => {
     });
 
     it('counts what has been spent, and what is left', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
       await alreadySpent(100 * ETB);
 
       const response = await asUser(app, user, 'get', `${API}/me/limits`).expect(200);
 
-      const daily = response.body.limits.find((row: { period: string }) => row.period === 'DAILY');
-      expect(daily).toMatchObject({
+      const weekly = response.body.limits.find((row: { period: string }) => row.period === 'WEEKLY');
+      expect(weekly).toMatchObject({
         amountSantim: 30_000,
         spentSantim: 10_000,
         remainingSantim: 20_000,
@@ -102,17 +101,17 @@ describe('spending limits (B10)', () => {
     });
 
     it('counts an open checkout as spent: it is money already committed', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
       await alreadySpent(100 * ETB, 'PENDING');
 
-      expect(await limits.spent(user.userId, 'DAILY')).toBe(10_000);
+      expect(await limits.spent(user.userId, 'WEEKLY')).toBe(10_000);
     });
 
     it('does not count a refunded payment', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
       await alreadySpent(100 * ETB, 'REFUNDED');
 
-      expect(await limits.spent(user.userId, 'DAILY')).toBe(0);
+      expect(await limits.spent(user.userId, 'WEEKLY')).toBe(0);
     });
 
     it('does not count what was spent in an earlier period', async () => {
@@ -132,82 +131,81 @@ describe('spending limits (B10)', () => {
 
   describe('PUT /me/limits', () => {
     it('applies a new limit at once', async () => {
-      const response = await setLimits({ daily: 300 * ETB }).expect(200);
+      const response = await setLimits({ weekly: 300 * ETB }).expect(200);
 
-      const daily = response.body.limits.find((row: { period: string }) => row.period === 'DAILY');
-      expect(daily).toMatchObject({ amountSantim: 30_000, pendingEffectiveAt: null });
+      const weekly = response.body.limits.find((row: { period: string }) => row.period === 'WEEKLY');
+      expect(weekly).toMatchObject({ amountSantim: 30_000, pendingEffectiveAt: null });
       await prisma.auditLog.findFirstOrThrow({
         where: { entityId: user.userId, action: AuditAction.LIMIT_CHANGED },
       });
     });
 
     it('applies a lower limit at once', async () => {
-      await setLimits({ daily: 1_000 * ETB }).expect(200);
+      await setLimits({ weekly: 1_000 * ETB }).expect(200);
 
-      const response = await setLimits({ daily: 200 * ETB }).expect(200);
+      const response = await setLimits({ weekly: 200 * ETB }).expect(200);
 
-      const daily = response.body.limits.find((row: { period: string }) => row.period === 'DAILY');
-      expect(daily).toMatchObject({ amountSantim: 20_000, pendingSantim: null });
+      const weekly = response.body.limits.find((row: { period: string }) => row.period === 'WEEKLY');
+      expect(weekly).toMatchObject({ amountSantim: 20_000, pendingSantim: null });
     });
 
     it('makes a higher limit wait a day', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
 
-      const response = await setLimits({ daily: 1_000 * ETB }).expect(200);
+      const response = await setLimits({ weekly: 1_000 * ETB }).expect(200);
 
-      const daily = response.body.limits.find((row: { period: string }) => row.period === 'DAILY');
+      const weekly = response.body.limits.find((row: { period: string }) => row.period === 'WEEKLY');
       // The old cap is still the one in force.
-      expect(daily.amountSantim).toBe(30_000);
-      expect(daily.pendingSantim).toBe(100_000);
-      expect(Date.parse(daily.pendingEffectiveAt)).toBeGreaterThan(Date.now() + 23 * HOUR);
+      expect(weekly.amountSantim).toBe(30_000);
+      expect(weekly.pendingSantim).toBe(100_000);
+      expect(Date.parse(weekly.pendingEffectiveAt)).toBeGreaterThan(Date.now() + 23 * HOUR);
     });
 
     it('makes removing a limit wait a day too', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
 
-      const response = await setLimits({ daily: null }).expect(200);
+      const response = await setLimits({ weekly: null }).expect(200);
 
-      const daily = response.body.limits.find((row: { period: string }) => row.period === 'DAILY');
-      expect(daily.amountSantim).toBe(30_000);
-      expect(daily.pendingRemoval).toBe(true);
-      expect(daily.pendingEffectiveAt).not.toBeNull();
+      const weekly = response.body.limits.find((row: { period: string }) => row.period === 'WEEKLY');
+      expect(weekly.amountSantim).toBe(30_000);
+      expect(weekly.pendingRemoval).toBe(true);
+      expect(weekly.pendingEffectiveAt).not.toBeNull();
     });
 
     it('cancels a waiting increase when the user tightens again', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
-      await setLimits({ daily: 1_000 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 1_000 * ETB }).expect(200);
 
-      const response = await setLimits({ daily: 200 * ETB }).expect(200);
+      const response = await setLimits({ weekly: 200 * ETB }).expect(200);
 
-      const daily = response.body.limits.find((row: { period: string }) => row.period === 'DAILY');
-      expect(daily).toMatchObject({
+      const weekly = response.body.limits.find((row: { period: string }) => row.period === 'WEEKLY');
+      expect(weekly).toMatchObject({
         amountSantim: 20_000,
         pendingSantim: null,
         pendingEffectiveAt: null,
       });
     });
 
-    it('sets all three periods at once', async () => {
+    it('sets both periods at once', async () => {
       const response = await setLimits({
-        daily: 300 * ETB,
-        weekly: 1_000 * ETB,
+        weekly: 300 * ETB,
         monthly: 3_000 * ETB,
       }).expect(200);
 
       expect(
         response.body.limits.map((row: { amountSantim: number }) => row.amountSantim),
-      ).toEqual([30_000, 100_000, 300_000]);
+      ).toEqual([30_000, 300_000]);
     });
 
     it('leaves a period the request does not name alone', async () => {
-      await setLimits({ daily: 300 * ETB, weekly: 1_000 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB, monthly: 3_000 * ETB }).expect(200);
 
-      const response = await setLimits({ daily: 200 * ETB }).expect(200);
+      const response = await setLimits({ weekly: 200 * ETB }).expect(200);
 
-      const weekly = response.body.limits.find(
-        (row: { period: string }) => row.period === 'WEEKLY',
+      const monthly = response.body.limits.find(
+        (row: { period: string }) => row.period === 'MONTHLY',
       );
-      expect(weekly.amountSantim).toBe(100_000);
+      expect(monthly.amountSantim).toBe(300_000);
     });
 
     it('refuses a request that names nothing', async () => {
@@ -215,9 +213,9 @@ describe('spending limits (B10)', () => {
     });
 
     it('refuses a limit too small to mean anything', async () => {
-      await setLimits({ daily: 0 }).expect(400);
-      await setLimits({ daily: -100 }).expect(400);
-      await setLimits({ daily: 50.5 }).expect(400);
+      await setLimits({ weekly: 0 }).expect(400);
+      await setLimits({ weekly: -100 }).expect(400);
+      await setLimits({ weekly: 50.5 }).expect(400);
     });
 
     it('refuses an unknown period', async () => {
@@ -227,27 +225,27 @@ describe('spending limits (B10)', () => {
 
   describe('the waiting increase lands', () => {
     it('is applied by the recurring task, not before', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
-      await setLimits({ daily: 1_000 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 1_000 * ETB }).expect(200);
 
       // Nothing to do yet: the day has not passed.
       expect(await limits.applyPending()).toBe(0);
       expect(
         (
           await prisma.spendingLimit.findFirstOrThrow({
-            where: { userId: user.userId, period: 'DAILY' },
+            where: { userId: user.userId, period: 'WEEKLY' },
           })
         ).amountSantim,
       ).toBe(30_000);
 
       await prisma.spendingLimit.updateMany({
-        where: { userId: user.userId, period: 'DAILY' },
+        where: { userId: user.userId, period: 'WEEKLY' },
         data: { pendingEffectiveAt: new Date(Date.now() - 1_000) },
       });
 
       expect(await limits.applyPending()).toBe(1);
       const stored = await prisma.spendingLimit.findFirstOrThrow({
-        where: { userId: user.userId, period: 'DAILY' },
+        where: { userId: user.userId, period: 'WEEKLY' },
       });
       expect(stored).toMatchObject({
         amountSantim: 100_000,
@@ -257,22 +255,22 @@ describe('spending limits (B10)', () => {
     });
 
     it('removes the limit when that is what was asked for', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
-      await setLimits({ daily: null }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
+      await setLimits({ weekly: null }).expect(200);
       await prisma.spendingLimit.updateMany({
-        where: { userId: user.userId, period: 'DAILY' },
+        where: { userId: user.userId, period: 'WEEKLY' },
         data: { pendingEffectiveAt: new Date(Date.now() - 1_000) },
       });
 
       expect(await limits.applyPending()).toBe(1);
       expect(
-        await prisma.spendingLimit.count({ where: { userId: user.userId, period: 'DAILY' } }),
+        await prisma.spendingLimit.count({ where: { userId: user.userId, period: 'WEEKLY' } }),
       ).toBe(0);
     });
 
     it('runs from the cron pass', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
-      await setLimits({ daily: 1_000 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 1_000 * ETB }).expect(200);
       await prisma.spendingLimit.updateMany({
         where: { userId: user.userId },
         data: { pendingEffectiveAt: new Date(Date.now() - 1_000) },
@@ -284,7 +282,7 @@ describe('spending limits (B10)', () => {
       expect(
         (
           await prisma.spendingLimit.findFirstOrThrow({
-            where: { userId: user.userId, period: 'DAILY' },
+            where: { userId: user.userId, period: 'WEEKLY' },
           })
         ).amountSantim,
       ).toBe(100_000);
@@ -297,8 +295,8 @@ describe('spending limits (B10)', () => {
   });
 
   describe('check', () => {
-    it('refuses a bid that would take the user past the daily cap', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+    it('refuses a bid that would take the user past the weekly cap', async () => {
+      await setLimits({ weekly: 300 * ETB }).expect(200);
 
       // Four amounts at ETB 100 each is ETB 400: a hundred too far.
       const response = await asUser(app, user, 'post', `${API}/auctions/${auction.id}/bids`, {
@@ -307,7 +305,7 @@ describe('spending limits (B10)', () => {
 
       expect(response.body.error.code).toBe('SPENDING_LIMIT_EXCEEDED');
       expect(response.body.error.details).toMatchObject({
-        period: 'DAILY',
+        period: 'WEEKLY',
         remainingSantim: 30_000,
         limitSantim: 30_000,
         spentSantim: 0,
@@ -316,7 +314,7 @@ describe('spending limits (B10)', () => {
     });
 
     it('allows a bid that fits exactly', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
 
       await asUser(app, user, 'post', `${API}/auctions/${auction.id}/bids`, {
         amountsSantim: [100, 200, 300],
@@ -324,7 +322,7 @@ describe('spending limits (B10)', () => {
     });
 
     it('counts what is already spent', async () => {
-      await setLimits({ daily: 300 * ETB }).expect(200);
+      await setLimits({ weekly: 300 * ETB }).expect(200);
       await alreadySpent(200 * ETB);
 
       const response = await asUser(app, user, 'post', `${API}/auctions/${auction.id}/bids`, {
@@ -339,7 +337,7 @@ describe('spending limits (B10)', () => {
     });
 
     it('reports the period with the least room left', async () => {
-      await setLimits({ daily: 1_000 * ETB, weekly: 200 * ETB }).expect(200);
+      await setLimits({ weekly: 200 * ETB, monthly: 1_000 * ETB }).expect(200);
 
       const breach = await limits.check(user.userId, 500 * ETB);
       expect(breach).toMatchObject({ period: 'WEEKLY', remainingSantim: 20_000 });
@@ -350,7 +348,7 @@ describe('spending limits (B10)', () => {
     });
 
     it('does not apply to a winner payment', async () => {
-      await setLimits({ daily: 100 }).expect(200);
+      await setLimits({ weekly: 100 }).expect(200);
 
       // The prize is what they already won, not a new bet: B9 never asks.
       expect(await limits.check(user.userId, 0)).toBeNull();
