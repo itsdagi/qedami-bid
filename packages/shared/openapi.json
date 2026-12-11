@@ -729,6 +729,69 @@
         ]
       }
     },
+    "/api/v1/auctions/{id}/live": {
+      "get": {
+        "operationId": "LiveController_auction",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Live counters and the effective status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/me/summary": {
+      "get": {
+        "operationId": "MeSummaryController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Badge counts for the signed-in header",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/admin/auctions/{id}/counters/rebuild": {
+      "post": {
+        "operationId": "AdminCountersController_rebuild",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Recompute an auction’s live counters from its bids",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/payments/webhooks/{provider}": {
       "post": {
         "operationId": "PaymentsController_webhook",
@@ -902,7 +965,7 @@
             "description": ""
           }
         },
-        "summary": "Your bids in this auction",
+        "summary": "Your bids in this auction, with live feedback",
         "tags": [
           "bids"
         ]

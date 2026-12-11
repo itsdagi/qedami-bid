@@ -12,7 +12,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ✅ 2026-12-11 |
 | B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ✅ 2026-12-11 |
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ✅ 2026-12-11 |
-| B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ☐ |
+| B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ✅ 2026-12-11 |
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ☐ |
 | B10 | Responsible participation | Spending limits, 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ☐ |
 | B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ☐ |
@@ -481,6 +481,77 @@ Carried forward from B7:
   adds the SMS to the winner and the in-app notice to every participant.
 - `AuctionResult.publishedAt` is set at the same moment as `computedAt`. A delay between
   computing and publishing would need an admin step, which nothing asks for yet.
+
+## B8 — done (2026-12-11)
+
+All seven acceptance criteria pass; 662 tests green (`pnpm test`: 636 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| A's 137 is `LOWEST_UNIQUE`; B confirming 137 makes both `NOT_UNIQUE` | `test/e2e/live-counters.spec.ts` |
+| With 100 and 150 unique the 150 holder sees `UNIQUE`, then `LOWEST_UNIQUE` once 100 is matched | `test/e2e/live-counters.spec.ts`, `test/e2e/live-polling.spec.ts` |
+| Fifty parallel confirmations leave `AuctionAmount` equal to a fresh count from `Bid` | `test/e2e/live-counters.spec.ts` ("under load") |
+| `rebuild` gives the same numbers as the live tables | `test/e2e/live-counters.spec.ts` |
+| A second `GET /live` with the returned ETag gets 304 until another bid is confirmed | `test/e2e/live-polling.spec.ts` |
+| An `OPEN` auction one second past `closesAt` is reported as `CLOSED` | `test/e2e/live-polling.spec.ts` |
+| A `BLIND` auction returns `feedback: null` until results | `test/e2e/live-polling.spec.ts` |
+
+Endpoints: `GET /auctions/:id/live`, `GET /me/summary`,
+`POST /admin/auctions/:id/counters/rebuild`, and `GET /auctions/:id/my-bids` which now
+carries `feedback` and an ETag of its own.
+
+`LiveCountersService` owns `AuctionAmount` and `AuctionStats`. B5 already wrote those
+counters inline from its confirming transaction; this section moves that code here and
+adds what the spec asks for on top — `rebuild`, the lowest-unique query, and the
+per-bidder feedback. The write still happens inside B5's transaction, because that is
+the only place the counters can be kept exactly in step with the bids.
+
+Also proven: the counters give a bid back when it stops counting (a refund), so the
+tables stay equal to `Bid`; `rebuild` repairs tables somebody has corrupted by hand;
+one bidder counts once however many bids they confirm; a bid that is not confirmed is
+told nothing; and neither the live payload nor another bidder's `my-bids` ever carries
+somebody else's amount.
+
+Decisions taken in B8:
+
+- **Everything here is a cache, and nothing reads it to decide anything.** B7 recomputes
+  the winner from `Bid` and uses these tables only as a cross-check, and `rebuild` can
+  rewrite them at any time. That is what makes it safe for them to be fast rather than
+  authoritative.
+- The ETag is built from the version and the effective status only. `serverTime` moves
+  every second and must not force a fresh download of an answer that has not changed.
+- A rebuild raises the version even when nothing moved: a poller holding an ETag has to
+  learn that the numbers were rewritten under it.
+- **The effective status is applied to `/live` only.** The public auction detail still
+  reports the stored status, so for up to a minute after `closesAt` the two disagree.
+  `/live` is what a countdown polls and the specification puts the rule there; making
+  the lists and the detail agree would mean an auction appearing on the "live" shelf
+  while calling itself `CLOSED`, which is worse. Worth revisiting if the frontend finds
+  it awkward.
+- `my-bids` stops giving `feedback` once the result is out and gives B7's `outcome`
+  instead. Live feedback was always a guess about a running auction; keeping both would
+  invite a page to show a stale one next to the final answer.
+- `/me/summary` is `private, max-age=0, must-revalidate` rather than `no-store`: the
+  browser may keep it, but it must ask every time, which is what makes its ETag worth
+  having.
+- A 304 is sent by the handler itself (`@Res()`), not through an interceptor. It needs
+  to carry the ETag and no body at all, and doing that in one small helper
+  (`common/etag.ts`) keeps every polled endpoint honest about it.
+- The rebuild endpoint answers 200, not 201: it repairs what is already there.
+
+Carried forward from B8:
+
+- `unreadNotifications` counts `Notification` rows, and nothing writes them until B11.
+  The query is right; the number is simply zero for now.
+- A bid can only leave `CONFIRMED` through a refund today. The specification says an
+  admin action can do it too; when B12 adds that, it must go through
+  `LiveCountersService.apply(..., -1)` in the same transaction, exactly as the refund
+  path does.
+- Cloudflare still needs the cache rule for `/api/v1/auctions/*/live` that the
+  specification asks for. The `Cache-Control: public, max-age=5` header is in place, so
+  this is a deployment step (B15), not code.
+- `GET /me/bids` has no ETag. It is not in the polling table and it is a page a person
+  opens rather than a thing a browser asks for every fifteen seconds.
 
 ## Phases (matching the frontend spec)
 

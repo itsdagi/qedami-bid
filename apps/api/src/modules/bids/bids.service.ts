@@ -10,12 +10,15 @@ import {
 } from '@qedami/shared';
 import { Clock } from '../../common/clock';
 import { ApiError } from '../../common/errors/api-error';
+import { weakEtag } from '../../common/etag';
 import { buildPage, pageSize, type Page } from '../../common/pagination';
 import { AppConfigService } from '../../config';
 import { PrismaService } from '../../infra/prisma.service';
 import { PaymentsService } from '../payments/payments.service';
 import type { CheckoutView } from '../payments/payment.view';
 import { PublicResultsService } from '../results/public-results.service';
+import { LiveCountersService } from '../live/live-counters.service';
+import { effectiveStatus } from '../live/live.service';
 import { EligibilityService } from '../users/eligibility.service';
 import { checkAmounts, repeatedAmounts } from './bid-amounts';
 import { toMyBidView, toMyBidsGroup, type MyBidView, type MyBidsGroup } from './bid.view';
@@ -54,6 +57,7 @@ export class BidsService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
     private readonly results: PublicResultsService,
+    private readonly counters: LiveCountersService,
     private readonly eligibility: EligibilityService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
@@ -156,16 +160,28 @@ export class BidsService {
 
   // --- reads ----------------------------------------------------------------
 
-  /** `GET /auctions/:id/my-bids`: only ever the caller's own, sorted by amount. */
-  async myBids(auctionId: string, userId: string): Promise<{ data: MyBidView[] }> {
+  /**
+   * `GET /auctions/:id/my-bids`: only ever the caller's own, sorted by amount.
+   *
+   * While the auction runs each confirmed bid carries B8's live `feedback`, unless the
+   * auction is `BLIND`; once it is resulted each carries B7's final `outcome`. The ETag
+   * changes when either could have: this is polled every fifteen seconds.
+   */
+  async myBids(
+    auctionId: string,
+    userId: string,
+  ): Promise<{ payload: { data: MyBidView[] }; etag: string }> {
     // Confirm the auction exists, so a wrong id is a 404 rather than an empty list.
     const auction = await this.prisma.auction.findUnique({
       where: { id: auctionId },
-      select: { id: true },
+      select: { id: true, status: true, closesAt: true, feedbackMode: true },
     });
     if (!auction) throw ApiError.notFound('Auction');
 
-    const [bids, outcomes] = await Promise.all([
+    const status = effectiveStatus(auction, this.clock.now());
+    const resulted = status === 'RESULTED' || status === 'NO_WINNER';
+
+    const [bids, outcomes, feedback, counters] = await Promise.all([
       this.prisma.bid.findMany({
         where: { auctionId, userId },
         orderBy: [{ amountSantim: 'asc' }, { id: 'asc' }],
@@ -173,9 +189,22 @@ export class BidsService {
       }),
       // Empty until the auction is resulted (B7).
       this.results.outcomesFor(auctionId, userId),
+      // A BLIND auction tells a bidder nothing about uniqueness until the results.
+      auction.feedbackMode === 'BLIND' || resulted
+        ? Promise.resolve(new Map())
+        : this.counters.feedbackFor(auctionId, userId),
+      this.counters.countersFor(auctionId),
     ]);
 
-    return { data: bids.map((bid) => toMyBidView(bid, outcomes)) };
+    return {
+      payload: { data: bids.map((bid) => toMyBidView(bid, outcomes, feedback)) },
+      etag: weakEtag(
+        counters.version,
+        status,
+        bids.length,
+        bids.map((bid) => bid.status).join('.'),
+      ),
+    };
   }
 
   /** `GET /me/bids`: the caller's bids grouped by auction, newest close first. */

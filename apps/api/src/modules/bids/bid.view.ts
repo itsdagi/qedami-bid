@@ -7,8 +7,9 @@ export interface MyBidView {
   amountSantim: number;
   status: BidStatus;
   /**
-   * `LOWEST_UNIQUE` / `UNIQUE` / `NOT_UNIQUE` while the auction runs. Always null
-   * until B8 computes it, and null for a `BLIND` auction until results.
+   * `LOWEST_UNIQUE` / `UNIQUE` / `NOT_UNIQUE` while the auction runs. Null for a
+   * `BLIND` auction, for a bid that is not confirmed, and once the result is out —
+   * `outcome` is the final word from then on.
    */
   feedback: BidFeedback | null;
   /**
@@ -27,12 +28,13 @@ type BidWithPayment = Bid & { payment: Pick<Payment, 'status'> };
 export function toMyBidView(
   bid: BidWithPayment,
   outcomes: Map<string, BidOutcome> = new Map(),
+  feedback: Map<string, BidFeedback> = new Map(),
 ): MyBidView {
   return {
     id: bid.id,
     amountSantim: bid.amountSantim,
     status: bid.status,
-    feedback: null,
+    feedback: feedback.get(bid.id) ?? null,
     outcome: outcomes.get(bid.id) ?? null,
     createdAt: bid.createdAt.toISOString(),
     confirmedAt: bid.confirmedAt?.toISOString() ?? null,

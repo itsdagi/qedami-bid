@@ -9,9 +9,13 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import { sendWithEtag } from '../../common/etag';
 import { ApiError } from '../../common/errors/api-error';
 import type { Page } from '../../common/pagination';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -19,7 +23,7 @@ import { VerifiedPhoneGuard } from '../auth/guards/verified-phone.guard';
 import type { CheckoutView } from '../payments/payment.view';
 import { BidsService } from './bids.service';
 import { MyBidsQuery, PlaceBidsDto } from './dto';
-import type { MyBidView, MyBidsGroup } from './bid.view';
+import type { MyBidsGroup } from './bid.view';
 
 /** Longest `Idempotency-Key` we will look at. A UUID is 36 characters. */
 export const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
@@ -58,15 +62,20 @@ export class BidsController {
     });
   }
 
-  /** The caller's own bids in one auction. Never anybody else's amounts. */
+  /**
+   * The caller's own bids in one auction, never anybody else's amounts. Polled every
+   * fifteen seconds while an auction runs, so it answers `304` until something moves.
+   */
   @Get(':id/my-bids')
-  @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Your bids in this auction' })
-  mine(
+  @ApiOperation({ summary: 'Your bids in this auction, with live feedback' })
+  async mine(
     @Param('id', ParseUUIDPipe) auctionId: string,
     @CurrentUser('id') userId: string,
-  ): Promise<{ data: MyBidView[] }> {
-    return this.bids.myBids(auctionId, userId);
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    const { payload, etag } = await this.bids.myBids(auctionId, userId);
+    sendWithEtag(request, response, etag, payload, 'private, no-store');
   }
 }
 

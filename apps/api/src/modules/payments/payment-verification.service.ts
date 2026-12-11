@@ -12,6 +12,7 @@ import { ApiError } from '../../common/errors/api-error';
 import { PrismaService } from '../../infra/prisma.service';
 import { AuditAction, AuditEntity, AuditService } from '../audit';
 import { JobsService, JobType, uniqueKeyFor } from '../jobs';
+import { LiveCountersService } from '../live/live-counters.service';
 import { ProviderRegistry } from './providers/provider-registry.service';
 import type { VerifyResult } from './providers/payment-provider';
 
@@ -61,6 +62,7 @@ export class PaymentVerificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: ProviderRegistry,
+    private readonly counters: LiveCountersService,
     private readonly jobs: JobsService,
     private readonly audit: AuditService,
     private readonly events: DomainEvents,
@@ -311,12 +313,9 @@ export class PaymentVerificationService {
   }
 
   /**
-   * The live counters B8 serves, kept in step inside this transaction. The `ON CONFLICT`
-   * upsert takes a row lock per amount, which is what makes two confirmations of the
-   * same amount add up to exactly two.
-   *
-   * B8 adds `rebuild`, the feedback statuses and the polling endpoints on top; the
-   * writes belong here because this is the transaction that moves a bid.
+   * Hand the live counters (B8) the bids that have just started or stopped counting.
+   * They are written here, inside the confirming transaction, because that is the only
+   * place they can be kept exactly in step with the bids themselves.
    */
   async bumpCounters(
     tx: Tx,
@@ -325,40 +324,7 @@ export class PaymentVerificationService {
     bids: Bid[],
     sign: 1 | -1,
   ): Promise<void> {
-    for (const bid of bids) {
-      await tx.$executeRaw`
-        INSERT INTO "AuctionAmount" ("auctionId", "amountSantim", "confirmedCount")
-        VALUES (${auctionId}::uuid, ${bid.amountSantim}, GREATEST(0, ${sign}))
-        ON CONFLICT ("auctionId", "amountSantim")
-        DO UPDATE SET "confirmedCount" = GREATEST(0, "AuctionAmount"."confirmedCount" + ${sign})
-      `;
-    }
-
-    // One more participant only if this is the user's first (or last) confirmed bid here.
-    const stillConfirmed = await tx.bid.count({
-      where: { auctionId, userId, status: 'CONFIRMED' },
-    });
-    const participantDelta =
-      sign === 1 ? (stillConfirmed === bids.length ? 1 : 0) : stillConfirmed === 0 ? -1 : 0;
-
-    const now = this.clock.now();
-    await tx.$executeRaw`
-      INSERT INTO "AuctionStats"
-        ("auctionId", "totalConfirmedBids", "participantCount", "version", "updatedAt")
-      VALUES (
-        ${auctionId}::uuid,
-        GREATEST(0, ${sign * bids.length}),
-        GREATEST(0, ${participantDelta}),
-        1,
-        ${now}
-      )
-      ON CONFLICT ("auctionId") DO UPDATE SET
-        "totalConfirmedBids" =
-          GREATEST(0, "AuctionStats"."totalConfirmedBids" + ${sign * bids.length}),
-        "participantCount" = GREATEST(0, "AuctionStats"."participantCount" + ${participantDelta}),
-        "version" = "AuctionStats"."version" + 1,
-        "updatedAt" = ${now}
-    `;
+    await this.counters.apply(tx, auctionId, userId, bids, sign);
   }
 
   // --- after the commit -----------------------------------------------------
