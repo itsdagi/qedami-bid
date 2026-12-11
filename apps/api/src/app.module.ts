@@ -11,6 +11,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { AuctionsModule } from './modules/auctions/auctions.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { BidsModule } from './modules/bids/bids.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
@@ -31,6 +32,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     JobsModule,
     AuctionsModule,
     PaymentsModule,
+    BidsModule,
     HealthModule,
   ],
 })

@@ -84,6 +84,25 @@ export class PaymentsService {
     return this.prisma.payment.findUnique({ where: { txRef } });
   }
 
+  /**
+   * The checkout an `Idempotency-Key` already bought, if any. Scoped to the caller:
+   * somebody else's key must never hand out somebody else's checkout URL.
+   *
+   * B6 looks this up before running its bid checks, because the first attempt's own
+   * bids would otherwise look like a clash with the retry.
+   */
+  async findCheckoutByIdempotencyKey(
+    idempotencyKey: string,
+    userId: string,
+  ): Promise<CheckoutView | null> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { idempotencyKey: idempotencyKeyFor(userId, idempotencyKey) },
+      include: { bids: true },
+    });
+    if (!payment || payment.userId !== userId) return null;
+    return toCheckoutView(payment);
+  }
+
   // --- creating a checkout --------------------------------------------------
 
   /**
@@ -101,12 +120,9 @@ export class PaymentsService {
     }
 
     if (input.idempotencyKey) {
-      const existing = await this.prisma.payment.findUnique({
-        where: { idempotencyKey: input.idempotencyKey },
-        include: { bids: true },
-      });
       // A retried request is the same request: same payment, same checkout URL.
-      if (existing) return toCheckoutView(existing);
+      const existing = await this.findCheckoutByIdempotencyKey(input.idempotencyKey, user.id);
+      if (existing) return existing;
     }
 
     const provider = input.provider ? this.registry.require(input.provider) : this.registry.default;
@@ -190,7 +206,9 @@ export class PaymentsService {
           status: PaymentStatus.CREATED,
           txRef,
           expiresAt,
-          idempotencyKey: input.idempotencyKey ?? null,
+          idempotencyKey: input.idempotencyKey
+            ? idempotencyKeyFor(input.user.id, input.idempotencyKey)
+            : null,
           bids: {
             create: input.amountsSantim.map((amountSantim) => ({
               auctionId: input.auction.id,
@@ -242,7 +260,11 @@ export class PaymentsService {
    * The `payment.expire` job. It asks the provider first: a wallet that took the money
    * seconds before the deadline must not have its bids thrown away.
    */
-  async expire(paymentId: string): Promise<{ expired: boolean; status: string }> {
+  async expire(
+    paymentId: string,
+    /** The bidder who cancelled, when it was not the deadline that did it. */
+    actorId: string | null = null,
+  ): Promise<{ expired: boolean; status: string }> {
     const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!payment) throw ApiError.notFound('Payment');
     if (isSettled(payment.status)) return { expired: false, status: payment.status };
@@ -264,7 +286,7 @@ export class PaymentsService {
       });
       await this.audit.record(
         {
-          actorId: null,
+          actorId,
           action: AuditAction.PAYMENT_EXPIRED,
           entityType: AuditEntity.PAYMENT,
           entityId: paymentId,
@@ -285,6 +307,25 @@ export class PaymentsService {
     }
 
     return { expired, status: expired ? PaymentStatus.EXPIRED : payment.status };
+  }
+
+  /**
+   * `POST /payments/:id/cancel` (B6): the bidder gave up on a checkout. The provider is
+   * asked first — somebody who paid and then pressed cancel keeps their bids — and only
+   * an unpaid checkout is expired, which frees those amounts to be bid again.
+   */
+  async cancelIfUnpaid(paymentId: string, userId: string): Promise<PaymentView> {
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    // 404 either way: whose payment this is, is not a stranger's business.
+    if (!payment || payment.userId !== userId) throw ApiError.notFound('Payment');
+
+    if (!isSettled(payment.status)) {
+      await this.expire(paymentId, userId);
+      // The deadline no longer matters, whichever way it went.
+      await this.jobs.cancel(uniqueKeyFor(JobType.PAYMENT_EXPIRE, paymentId));
+    }
+
+    return this.findForOwner(paymentId, userId);
   }
 
   /**
@@ -518,6 +559,16 @@ function readJson(rawBody: Buffer): unknown {
   } catch {
     return { unparsed: rawBody.toString('utf8').slice(0, 2000) };
   }
+}
+
+/**
+ * `Payment.idempotencyKey` is unique across the table, but the key itself comes from a
+ * client. Storing it under the user makes a collision between two bidders who happened
+ * to generate the same key impossible, and a key can never hand out somebody else's
+ * checkout.
+ */
+export function idempotencyKeyFor(userId: string, key: string): string {
+  return `${userId}:${key}`;
 }
 
 /** `LUB-0193…`: our reference, sortable by creation time like every other id here. */

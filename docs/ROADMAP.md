@@ -10,7 +10,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B3 | Profile, age, account status | `/me`, password/phone change, close account, `EligibilityService.canBid` | B2 | ✅ 2026-12-10 |
 | B4 | Auctions and lifecycle | Admin CRUD + publish/cancel, timed state machine, public list and detail | B1, B2 | ✅ 2026-12-10 |
 | B5 | Payments | Provider interface, Mock + Chapa, checkout, webhook → verify, `applyVerifiedStatus`, refunds | B1, B2 | ✅ 2026-12-11 |
-| B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ☐ |
+| B6 | Bid placement | `POST /auctions/:id/bids`, 8 ordered checks, idempotency, my-bids | B3, B4, B5 | ✅ 2026-12-11 |
 | B7 | Winning logic engine | `computeResult`, SQL cross-check, result job, public results + bids.csv | B4, B5, B6 | ☐ |
 | B8 | Live feedback and polling | `AuctionAmount`/`AuctionStats` counters, `/live`, ETags, feedback modes | B6, B7 | ☐ |
 | B9 | Winner checkout | Orders, delivery address, winner payment, forfeit and fallback winners | B5, B7 | ☐ |
@@ -335,6 +335,72 @@ Carried forward from B5:
   Measured in B5: Prisma's `pg` adapter passes and reads `Date` parameters as UTC in raw
   SQL too, so a `Clock`-derived parameter is safe. Only a literal `now()` inside SQL is
   not, which is why none of this code uses one.
+
+## B6 — done (2026-12-11)
+
+All seven acceptance criteria pass; 552 tests green (`pnpm test`: 526 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| 136 and 137 pass with `minBid 100`, step 1; with step 5, 137 is `BID_INVALID_STEP` | `src/modules/bids/bid-amounts.spec.ts`, `test/e2e/bids-place.spec.ts` |
+| Bidding 137 twice in parallel creates exactly one live bid | `test/e2e/bids-place.spec.ts` ("the same amount is bid twice at once") |
+| After the payment expires, the same user can bid 137 again | `test/e2e/bids-place.spec.ts`, `test/e2e/bids-read.spec.ts` (cancel, then re-bid) |
+| Two different users can both hold 137 | `test/e2e/bids-place.spec.ts` |
+| 59 seconds before the close, a new bid is `AUCTION_NOT_OPEN` | `test/e2e/bids-place.spec.ts` (and 61 seconds before, it is allowed) |
+| A user on a break gets 403 `SELF_EXCLUDED` | `test/e2e/bids-place.spec.ts` |
+| The same `Idempotency-Key` twice returns the same `paymentId` and one payment | `test/e2e/bids-place.spec.ts` |
+
+Endpoints: `POST /auctions/:id/bids` (verified phone), `GET /auctions/:id/my-bids`,
+`GET /me/bids?tab=active|past`, and `POST /payments/:id/cancel`.
+
+The eight checks run in the specification's order, so a bidder is always told the first
+thing that is actually wrong: eligibility (B3's one answer), then the auction's state,
+the request's shape, the amount rules, amounts already held, the auction's per-person
+limit, spending limits (B10), and how many checkouts are already open.
+
+Also proven: a request is all or nothing — one bad amount among good ones writes
+nothing; twenty amounts are accepted and twenty-one are not; a fractional amount is
+refused outright, because money is always integer santim; an expired bid counts towards
+neither uniqueness nor the per-person limit; a fourth unpaid checkout in one auction is
+refused while a first one elsewhere is fine; `my-bids` shows one bidder nothing of
+another's; and `/me/bids` pages without repeating or skipping an auction.
+
+Decisions taken in B6:
+
+- **`Idempotency-Key` is resolved before any check runs.** A retry would otherwise trip
+  check 5 against the first attempt's own bids and be refused as a duplicate.
+- **Keys are stored namespaced by user** (`<userId>:<key>`). The column is unique across
+  the table, but the key comes from a client: without the namespace two bidders who
+  generated the same key would collide, and one could be handed the other's checkout
+  URL. A test for that leak is what found it.
+- An amount repeated *inside one request* is `VALIDATION_FAILED` (400), not
+  `BID_DUPLICATE_AMOUNT` (409): the request is malformed, rather than in conflict with
+  something the bidder already holds. The repeated amounts are still in `details.amounts`.
+- Out-of-range amounts are reported before off-step ones, and an out-of-range amount is
+  left out of the step list — it is already explained.
+- Check 8 counts `CREATED` as well as `PENDING` payments. A `CREATED` payment is one
+  whose checkout never came back, and it is still holding its amounts.
+- `POST /payments/:id/cancel` is B6's, but it lives with the other payment routes and
+  reuses `PaymentsService.expire`, so cancelling and the deadline can never disagree
+  about what an unpaid checkout becomes. It verifies first: somebody who paid and then
+  pressed cancel keeps their bids. It also cancels the now-pointless `payment.expire` job.
+- `/me/bids?tab=active` means the auction is still `OPEN` or `CLOSED` — a closed auction
+  has an outcome the bidder is still waiting for, so it is not in the past yet.
+- `my-bids` returns `feedback: null` for every bid. The field is in the response from
+  the start so B8 only has to fill it in, never to change the shape.
+
+Carried forward from B6:
+
+- **Check 7, spending limits, is not implemented**: `SpendingLimit` rows exist but
+  nothing writes them until B10, so there is nothing to compare against. The check's
+  place in the order is marked in `bids.service.ts`, and B10 fills it in with
+  `SPENDING_LIMIT_EXCEEDED`, `details.period` and `details.remainingSantim`.
+- `feedback` stays null until B8, which also adds the ETag and `304` answers that the
+  polling table asks for on `my-bids`.
+- A bid carries no outcome yet; B7 adds `WON` / `UNIQUE_NOT_LOWEST` / `NOT_UNIQUE` once
+  an auction is resulted, which `/me/bids?tab=past` will want to show.
+- `POST /auctions/:id/bids` has no rate limit of its own. The counters are in place from
+  B2 and B13 is where the per-endpoint limits are set.
 
 ## Phases (matching the frontend spec)
 

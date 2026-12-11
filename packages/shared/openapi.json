@@ -785,6 +785,30 @@
         ]
       }
     },
+    "/api/v1/payments/{id}/cancel": {
+      "post": {
+        "operationId": "PaymentsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Give up on one of your own unpaid checkouts",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/api/v1/payments/{id}": {
       "get": {
         "operationId": "PaymentsController_find",
@@ -806,6 +830,130 @@
         "summary": "One of your own payments and its bids",
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/api/v1/auctions/{id}/bids": {
+      "post": {
+        "operationId": "BidsController_place",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Repeat a request safely: the same key returns the first checkout.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceBidsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Bid one or more amounts in an open auction",
+        "tags": [
+          "bids"
+        ]
+      }
+    },
+    "/api/v1/auctions/{id}/my-bids": {
+      "get": {
+        "operationId": "BidsController_mine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Your bids in this auction",
+        "tags": [
+          "bids"
+        ]
+      }
+    },
+    "/api/v1/me/bids": {
+      "get": {
+        "operationId": "MeBidsController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Id of the last item on the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "tab",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "active",
+              "type": "string",
+              "enum": [
+                "active",
+                "past"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Your bids, grouped by auction",
+        "tags": [
+          "bids"
         ]
       }
     },
@@ -1316,6 +1464,37 @@
         "required": [
           "contentType",
           "size"
+        ]
+      },
+      "PlaceBidsDto": {
+        "type": "object",
+        "properties": {
+          "amountsSantim": {
+            "description": "The amounts to bid, in santim. One entry fee is charged for each.",
+            "example": [
+              137,
+              250,
+              1005
+            ],
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "telebirr",
+              "cbebirr",
+              "mpesa",
+              "ebirr"
+            ]
+          }
+        },
+        "required": [
+          "amountsSantim"
         ]
       }
     }

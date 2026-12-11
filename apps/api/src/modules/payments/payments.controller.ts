@@ -79,6 +79,21 @@ export class PaymentsController {
   }
 
   /**
+   * The bidder gave up on a checkout (B6). Verifies first, so somebody who paid and
+   * then pressed cancel keeps their bids.
+   */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Give up on one of your own unpaid checkouts' })
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') userId: string,
+  ): Promise<PaymentView> {
+    return this.payments.cancelIfUnpaid(id, userId);
+  }
+
+  /**
    * Polled every couple of seconds while a checkout is open. Declared last: a literal
    * path like `return/chapa` must be matched before this catch-all parameter.
    */

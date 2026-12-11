@@ -131,6 +131,21 @@ export const ENDED_AUCTION_STATUSES: AuctionStatus[] = [
 /** Bid statuses that hold an amount for a user (enforced by the partial unique index). */
 export const LIVE_BID_STATUSES: BidStatus[] = [BidStatus.PENDING_PAYMENT, BidStatus.CONFIRMED];
 
+/** Auctions a bidder is still waiting on: taking bids, or closed and awaiting results. */
+export const ACTIVE_BID_AUCTION_STATUSES: AuctionStatus[] = [
+  AuctionStatus.OPEN,
+  AuctionStatus.CLOSED,
+];
+
+/** Auctions whose outcome a bidder already knows. */
+export const PAST_BID_AUCTION_STATUSES: AuctionStatus[] = [
+  AuctionStatus.RESULTED,
+  AuctionStatus.NO_WINNER,
+  AuctionStatus.COMPLETED,
+  AuctionStatus.UNCLAIMED,
+  AuctionStatus.CANCELLED,
+];
+
 /** Orders still being settled or fulfilled: the user cannot close their account yet. */
 export const OPEN_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.AWAITING_PAYMENT,
