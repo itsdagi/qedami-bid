@@ -3,6 +3,7 @@ import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { AppConfigService } from '../../config';
 import { Public } from './decorators/public.decorator';
+import { RateLimit, RateLimitGroup } from '../security';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { AuthService } from './auth.service';
 import { OTP_RESEND_SECONDS } from './otp.service';
@@ -44,6 +45,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @RateLimit(RateLimitGroup.LOGIN)
   @HttpCode(200)
   @ApiOperation({ summary: 'Log in with phone and password' })
   async login(
@@ -109,7 +111,17 @@ export class AuthController {
 }
 
 function contextOf(req: Request) {
-  return { userAgent: req.headers['user-agent'] ?? null, ip: req.ip ?? null };
+  return {
+    userAgent: req.headers['user-agent'] ?? null,
+    ip: req.ip ?? null,
+    deviceId: headerValue(req.headers['x-device-id']),
+  };
+}
+
+/** A header sent twice arrives as an array; the first value is the one we keep. */
+function headerValue(value: string | string[] | undefined): string | null {
+  if (value === undefined) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
 function readRefreshCookie(req: Request): string | undefined {

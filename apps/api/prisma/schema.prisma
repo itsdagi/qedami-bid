@@ -147,18 +147,22 @@ model OtpCode {
 }
 
 model Session {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String    @db.Uuid
-  user      User      @relation(fields: [userId], references: [id])
-  tokenHash String    @unique // SHA-256 of the refresh token
-  familyId  String    @db.Uuid // all rotations of one login share a family
-  userAgent String?
-  ip        String?
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id])
+  tokenHash  String    @unique // SHA-256 of the refresh token
+  familyId   String    @db.Uuid // all rotations of one login share a family
+  userAgent  String?
+  ip         String?
+  /// SHA-256 of the `X-Device-Id` header, when the client sent one. B13's shared-device
+  /// signal counts how many accounts one device has signed in to.
+  deviceHash String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([userId])
+  @@index([deviceHash, createdAt])
 }
 
 model Auction {

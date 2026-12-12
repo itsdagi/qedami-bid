@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma, type Bid, type Payment } from '@prisma/client';
 import {
+  FraudSignal,
   PaymentPurpose,
   PaymentStatus,
   SETTLED_PAYMENT_STATUSES,
@@ -13,6 +14,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { AuditAction, AuditEntity, AuditService } from '../audit';
 import { JobsService, JobType, uniqueKeyFor } from '../jobs';
 import { LiveCountersService } from '../live/live-counters.service';
+import { FraudService } from '../fraud/fraud.service';
 import { ProviderRegistry } from './providers/provider-registry.service';
 import type { VerifyResult } from './providers/payment-provider';
 
@@ -65,6 +67,7 @@ export class PaymentVerificationService {
     private readonly counters: LiveCountersService,
     private readonly jobs: JobsService,
     private readonly audit: AuditService,
+    private readonly fraud: FraudService,
     private readonly events: DomainEvents,
     private readonly clock: Clock,
   ) {}
@@ -188,6 +191,19 @@ export class PaymentVerificationService {
       },
       tx,
     );
+
+    // B13: a provider figure that never matched ours is a HIGH signal, filed in the
+    // same transaction as the failure so the two cannot come apart.
+    if (reason === FailureReason.AMOUNT_MISMATCH) {
+      await this.fraud.raise(
+        {
+          userId: payment.userId,
+          signal: FraudSignal.PAYMENT_MISMATCH,
+          details: { paymentId: payment.id, ...details },
+        },
+        tx,
+      );
+    }
 
     return {
       paymentId: payment.id,

@@ -12,6 +12,9 @@ import type { AccessTokenClaims, IssuedTokens, SessionContext } from './auth.typ
 
 const REFRESH_TOKEN_BYTES = 32;
 
+/** Longest `X-Device-Id` we will hash. A UUID is 36 characters. */
+export const MAX_DEVICE_ID_LENGTH = 200;
+
 /**
  * Sessions are a short-lived JWT plus a long-lived opaque refresh token. The refresh
  * token is 32 random bytes; only its SHA-256 hash is stored, and every refresh rotates
@@ -138,6 +141,7 @@ export class SessionsService {
         tokenHash: this.hashToken(refreshToken),
         userAgent: context.userAgent?.slice(0, 500) ?? null,
         ip: context.ip ?? null,
+        deviceHash: hashDeviceId(context.deviceId),
         expiresAt,
       },
     });
@@ -171,4 +175,16 @@ export class SessionsService {
       'Your session has expired. Please log in again.',
     );
   }
+}
+
+/**
+ * Only the hash of a device identifier is kept. B13 counts how many accounts one
+ * device has signed in to; it never needs the value the client sent, and a raw
+ * identifier in the database would be one more thing to leak. An empty or
+ * absurdly long header is treated as absent.
+ */
+export function hashDeviceId(deviceId: string | null | undefined): string | null {
+  const value = deviceId?.trim();
+  if (!value || value.length > MAX_DEVICE_ID_LENGTH) return null;
+  return createHash('sha256').update(value).digest('hex');
 }

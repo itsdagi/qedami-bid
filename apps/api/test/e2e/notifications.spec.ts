@@ -254,8 +254,18 @@ describe('notifications (B11)', () => {
   // --- quiet hours ----------------------------------------------------------
 
   describe('quiet hours', () => {
-    /** 23:00 in Addis Ababa, which is 20:00 UTC. */
-    const lateEvening = new Date('2026-12-11T20:00:00.000Z');
+    /**
+     * 23:00 in Addis Ababa (20:00 UTC) tomorrow, and the 07:00 the held SMS waits
+     * for. Taken from the real clock rather than written down: the runner works off
+     * the real clock, so a fixed date eventually slips into the past and the pass
+     * these tests run sends the message they expect to be still waiting.
+     */
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const lateEvening = new Date(
+      Date.UTC(tomorrow.getUTCFullYear(), tomorrow.getUTCMonth(), tomorrow.getUTCDate(), 20),
+    );
+    /** 23:00 Addis plus eight hours is 07:00 Addis the next morning. */
+    const nextMorning = new Date(lateEvening.getTime() + 8 * 60 * 60 * 1000);
 
     function serviceAt(now: Date): NotificationsService {
       return new NotificationsService(prisma, jobs, sms, new FixedClock(now));
@@ -274,10 +284,10 @@ describe('notifications (B11)', () => {
 
       // The SMS waits for the morning: 07:00 in Addis Ababa is 04:00 UTC.
       expect(text?.status).toBe(NotificationStatus.QUEUED);
-      expect(text?.sendAt).toBe('2026-12-12T04:00:00.000Z');
+      expect(text?.sendAt).toBe(nextMorning.toISOString());
 
       const job = await jobs.findByUniqueKey(`${JobType.NOTIFICATION_SEND}:${text?.id}`);
-      expect(job?.runAt.toISOString()).toBe('2026-12-12T04:00:00.000Z');
+      expect(job?.runAt.toISOString()).toBe(nextMorning.toISOString());
 
       // And nothing has gone to the phone in the meantime.
       await runner.runOnce();
@@ -306,7 +316,7 @@ describe('notifications (B11)', () => {
     });
 
     it('sends a daytime message straight away', async () => {
-      const midday = new Date('2026-12-11T09:00:00.000Z');
+      const midday = new Date(lateEvening.getTime() - 11 * 60 * 60 * 1000);
       const queued = await serviceAt(midday).notify(user.userId, 'BIDS_LATE_REFUND', {
         title: 'Samsung A55',
       });

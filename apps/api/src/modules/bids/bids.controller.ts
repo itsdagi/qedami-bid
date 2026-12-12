@@ -20,6 +20,7 @@ import { ApiError } from '../../common/errors/api-error';
 import type { Page } from '../../common/pagination';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { VerifiedPhoneGuard } from '../auth/guards/verified-phone.guard';
+import { RateLimit, RateLimitGroup } from '../security';
 import type { CheckoutView } from '../payments/payment.view';
 import { BidsService } from './bids.service';
 import { MyBidsQuery, PlaceBidsDto } from './dto';
@@ -39,6 +40,7 @@ export class BidsController {
    * is confirmed (B5).
    */
   @Post(':id/bids')
+  @RateLimit(RateLimitGroup.BID)
   @HttpCode(201)
   @UseGuards(VerifiedPhoneGuard)
   @Header('Cache-Control', 'no-store')

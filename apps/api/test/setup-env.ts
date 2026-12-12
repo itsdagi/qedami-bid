@@ -42,6 +42,9 @@ const TEST_DEFAULTS: Record<string, string> = {
   UPLOAD_DIR: './uploads-test',
   UPLOAD_PUBLIC_URL: 'http://localhost:4001/uploads',
   SWAGGER_ENABLED: 'false',
+  // The global limiter is proven by `security.spec.ts`, which switches it on for its
+  // own app. Everywhere else it would only count fixture traffic from one address.
+  RATE_LIMITS_ENABLED: 'false',
 };
 
 for (const [name, value] of Object.entries(TEST_DEFAULTS)) {

@@ -80,6 +80,14 @@ export const envSchema = z
     // Cron
     CRON_MAX_SECONDS: intFromEnv(50, 1),
 
+    // Security (B13)
+    /**
+     * The global rate limiter. On in development and production; the test suite turns
+     * it off so hundreds of fixture requests from one address do not trip it, and
+     * `security.spec.ts` turns it back on for the cases that prove the limits.
+     */
+    RATE_LIMITS_ENABLED: booleanish(true),
+
     // Payments
     PAYMENT_PROVIDERS: csv('MOCK').pipe(z.array(z.enum(PROVIDERS)).min(1)),
     CHAPA_SECRET_KEY: z.string().optional(),

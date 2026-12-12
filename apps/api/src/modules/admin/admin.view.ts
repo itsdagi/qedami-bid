@@ -47,6 +47,8 @@ export interface AdminUserDetail extends AdminUserListItem {
   entryFeesPaidSantim: number;
   activeExclusion: ExclusionView | null;
   limits: LimitsView;
+  /** B13's open fraud flags. An open HIGH one is what keeps the account from winning. */
+  fraudFlags: { open: number; openHigh: number };
   openOrders: AdminUserOrderRow[];
   sessions: { active: number; lastStartedAt: string | null };
 }
@@ -65,6 +67,7 @@ export interface AdminUserDetailInput {
   entryFeesPaidSantim: number;
   activeExclusion: SelfExclusion | null;
   limits: LimitsView;
+  fraudFlags: AdminUserDetail['fraudFlags'];
   openOrders: AdminUserOrderRow[];
   sessions: AdminUserDetail['sessions'];
 }
@@ -79,6 +82,7 @@ export function toAdminUserDetail(input: AdminUserDetailInput): AdminUserDetail 
     entryFeesPaidSantim: input.entryFeesPaidSantim,
     activeExclusion: input.activeExclusion ? toExclusionView(input.activeExclusion) : null,
     limits: input.limits,
+    fraudFlags: input.fraudFlags,
     openOrders: input.openOrders,
     sessions: input.sessions,
   };

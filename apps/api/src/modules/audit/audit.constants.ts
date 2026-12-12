@@ -34,6 +34,10 @@ export const AuditAction = {
   /** A read: staff opened somebody's account page. */
   USER_VIEWED: 'USER_VIEWED',
   PAYMENT_VERIFY_REQUESTED: 'PAYMENT_VERIFY_REQUESTED',
+  /** B13: a signal filed a `FraudFlag` against an account. */
+  FRAUD_FLAG_RAISED: 'FRAUD_FLAG_RAISED',
+  /** B13: staff cleared or confirmed a flag. */
+  FRAUD_FLAG_REVIEWED: 'FRAUD_FLAG_REVIEWED',
   BREAK_STARTED: 'BREAK_STARTED',
   SELF_EXCLUDED: 'SELF_EXCLUDED',
   EXCLUSION_LIFTED: 'EXCLUSION_LIFTED',

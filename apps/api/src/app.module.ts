@@ -8,6 +8,7 @@ import { InfraModule } from './infra/infra.module';
 import { HealthModule } from './modules/health/health.module';
 import { JobsModule } from './modules/jobs/jobs.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { SecurityModule } from './modules/security/security.module';
 import { UsersModule } from './modules/users/users.module';
 import { AuctionsModule } from './modules/auctions/auctions.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -18,6 +19,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { LimitsModule } from './modules/limits/limits.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { FraudModule } from './modules/fraud/fraud.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -33,6 +35,10 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     AuditModule,
     NotificationsModule,
     AuthModule,
+    // After AuthModule: the bid and admin limits are counted per account, which only
+    // exists on the request once JwtAuthGuard has read the token.
+    SecurityModule,
+    FraudModule,
     UsersModule,
     JobsModule,
     AuctionsModule,

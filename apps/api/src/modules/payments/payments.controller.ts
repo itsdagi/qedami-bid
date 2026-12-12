@@ -18,6 +18,7 @@ import { ApiError } from '../../common/errors/api-error';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { SkipCsrf } from '../auth/decorators/skip-csrf.decorator';
+import { RateLimit, RateLimitGroup } from '../security';
 import { PaymentsService } from './payments.service';
 import { PaymentProviderError, WebhookSignatureError } from './providers/payment-provider';
 import type { PaymentView } from './payment.view';
@@ -37,6 +38,7 @@ export class PaymentsController {
   @Public()
   @SkipCsrf()
   @Post('webhooks/:provider')
+  @RateLimit(RateLimitGroup.WEBHOOK)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Provider callback; triggers a verify' })

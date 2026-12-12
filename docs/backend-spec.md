@@ -1460,8 +1460,16 @@ and no staff member can see bid amounts while an auction is open.
 | Route group | Limit | Key |
 |---|---|---|
 | Default | 120 requests per minute (process memory, plus a Cloudflare rule) | IP |
+<!-- B13: the default counter is per endpoint per IP, not a blanket per-IP cap. Ethiopian
+     mobile networks share addresses heavily and one chatty poll must not spend a whole
+     building's allowance for every other route; the blanket cap is the Cloudflare rule
+     this row already names. The four named groups below are counted in the `RateLimit`
+     table, each as one bucket for the whole group. See docs/ROADMAP.md, B13. -->
 | `POST /auth/login` | 10 per minute | IP; plus the B2 phone lockout |
 | `POST /auth/otp/request` | B2 rules | Phone and IP |
+<!-- B13: left to `OtpService`, which already throttles by phone and IP and answers
+     `OTP_RATE_LIMITED` with the resend countdown. A second counter over the top of it
+     would only let the two disagree. The route still carries the default group. -->
 | `POST /auctions/:id/bids` | 10 per minute | User |
 | Webhooks | 600 per minute | Provider |
 | Admin | 300 per minute | User |
@@ -1473,6 +1481,14 @@ Over the limit returns 429 `RATE_LIMITED` with a `Retry-After` header.
 A nightly job and the bid endpoint both compute these signals. Each hit writes a
 `FraudFlag`. A user with an open flag of severity HIGH becomes ineligible to win (B7) until
 an admin clears it.
+
+<!-- B13: B7 had read `outcome = 'CONFIRMED'` only. The rule is now both — an open HIGH
+     flag blocks a win, and so does a confirmed flag of any severity — and a reviewer's
+     `CLEARED` is the only thing that lifts it. Velocity runs on the bid endpoint;
+     shared payer and coverage run on `bids.confirmed`, which is when their evidence
+     changes; a payment mismatch is filed in the same transaction as the failure.
+     `COVERAGE_RUN_LENGTH` and `COVERAGE_LOW_AMOUNTS` put numbers on "a run of
+     consecutive low amounts", which this table leaves open. -->
 
 | Signal | Severity | Rule |
 |---|---|---|
@@ -1495,6 +1511,10 @@ an admin clears it.
 - Dependency scanning (`pnpm audit` or Dependabot) in CI.
 - Personal data encrypted at rest by the database volume; phone numbers masked in logs and
   in public results.
+<!-- B13: the shared-device signal needed one column the B1 schema did not have —
+     `Session.deviceHash`, the SHA-256 of `X-Device-Id`, added by
+     20261212090000_session_device_hash. The sign-up address needed none: the earliest
+     session of an account is its registration. See docs/ROADMAP.md, B13. -->
 - Compare `GET /time` with a trusted clock at go-live and monthly.
 
 ### Acceptance criteria

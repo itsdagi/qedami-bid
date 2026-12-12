@@ -17,7 +17,7 @@ criterion in `docs/backend-spec.md` has a passing test.
 | B10 | Responsible participation | Spending limits (weekly, monthly), 24h cool-off on raises, breaks, self-exclusion | B3, B6 | ✅ 2026-12-11 |
 | B11 | Notifications | SMS + in-app, am/en templates, quiet hours, notification endpoints | B2, B5–B9 | ✅ 2026-12-11 |
 | B12 | Admin API and audit log | Admin endpoints, append-only audit, staff 2FA, no live bid data for staff | B4–B11 | ✅ 2026-12-11 |
-| B13 | Security and anti-fraud | Postgres rate limits, fraud signals, security checklist | B2–B12 | ☐ |
+| B13 | Security and anti-fraud | Postgres rate limits, fraud signals, security checklist | B2–B12 | ✅ 2026-12-12 |
 | B14 | Background jobs on cron | `JobsService`, `JobRunner`, advisory lock, job catalogue, admin job list | B1 (early), all | ☐ |
 | B15 | Testing and deployment | Full test suite, e2e journey, CI, cPanel deploy, backups | all | ☐ |
 
@@ -940,6 +940,146 @@ Carried forward from B12:
 - **`GET /admin/users?q=` scans.** `contains` on a name and a number cannot use an index;
   at a few thousand accounts this is nothing, and the fix when it is not is a trigram
   index rather than a different endpoint.
+
+## B13 — done (2026-12-12)
+
+All three acceptance criteria pass; 923 tests green (`pnpm test`: 897 API + 26 shared).
+
+| Criterion | Proven by |
+|---|---|
+| The 11th login attempt in a minute from one IP returns 429 | `test/e2e/security.spec.ts` |
+| Three accounts paid from the same `payerPhone` get a HIGH flag, and the flagged user is skipped as winner | `test/e2e/fraud.spec.ts` |
+| User A requesting `GET /payments/<B's payment id>` gets 404 | `test/e2e/security.spec.ts` |
+
+Three new routes, all staff-only: `GET /admin/fraud-flags`, `GET /admin/fraud-flags/:id`,
+`POST /admin/fraud-flags/:id/review` and `POST /admin/fraud-flags/scan` — `SUPPORT` reads
+the queue, only `ADMIN` decides. Two new recurring tasks from the catalogue: `cleanup`
+(daily) and `fraud.nightly` (02:00 Addis Ababa).
+
+Also proven: the counters live in Postgres, so they survive a restart and are not one
+allowance per Passenger worker; the bid limit is counted per account and the whole back
+office shares one budget per member of staff; a webhook's allowance is per provider; the
+OTP route keeps B2's own throttle and its own `OTP_RATE_LIMITED` code rather than growing a
+second counter over the top of it; two accounts on one wallet are left alone; a device
+nobody has used for thirty days is forgotten; fifty bids spread over an hour are not a
+burst; a run of low amounts one person holds alone is not coordination; an `X-Device-Id` is
+stored only as a SHA-256 hash; an open MEDIUM flag costs nobody a win but a confirmed one
+does; a cleared flag gives the win back; and `FAILED` job rows survive the cleanup because
+they are the ones somebody still has to look at.
+
+Decisions taken in B13:
+
+- **The limiter is our guard over `@nestjs/throttler`'s storage interface.** The
+  specification asks for "a custom `@nestjs/throttler` storage", and `RateLimitStorage`
+  is exactly that. The guard is ours, though: `ThrottlerGuard` applies every configured
+  throttler to every request and expects routes to opt out one at a time, while the
+  specification's table is one group per route group. `RateLimitGuard.canActivate` picks
+  the single rule that applies and counts the request against that alone.
+- **The default group is counted in process memory and the four named groups in Postgres.**
+  The table says so for the default — "process memory, plus a Cloudflare rule" — and the
+  reason holds: 120 writes a minute per address would cost more than the guard is worth,
+  while login, bids, webhooks and admin are the ones an attacker aims at, where one
+  allowance per worker would be no limit at all.
+- **The default group is counted per endpoint, the named groups per group.** "Admin: 300
+  per minute per user" is a budget for the whole back office, so two admin endpoints spend
+  the same counter. The default keeps the library's per-endpoint key instead: Ethiopian
+  mobile networks share addresses heavily, and one chatty poll must not spend a whole
+  building's allowance for every other route.
+- **`/admin` is matched by path, not by a decorator.** It is a surface rather than a route,
+  its controllers are spread over five modules, and a new one that forgot the decorator
+  would silently fall back to the wider limit. A path cannot be forgotten. The three
+  single-route groups — login, bids, webhooks — carry `@RateLimit(...)`.
+- **`RATE_LIMITS_ENABLED` is on everywhere but the test suite.** Hundreds of fixture
+  requests all come from `127.0.0.1`, and a limiter counting them would make every spec
+  depend on how many requests its neighbours made. `security.spec.ts` switches it on for
+  its own app, which is how all five groups are proven.
+- **An open HIGH flag blocks a win; so does a confirmed flag of any severity.** B7 read
+  `outcome = 'CONFIRMED'` only, and carried forward that B13 should confirm the signal.
+  The specification is explicit — "a user with an open flag of severity HIGH becomes
+  ineligible to win until an admin clears it" — so the rule is now both, and a reviewer's
+  `CLEARED` is the only thing that lifts it. `FraudService.ineligibleFrom` owns the
+  question and `ResultsService` asks it.
+- **Severity comes from the signal, never from the caller.** `FRAUD_SIGNAL_SEVERITY` in
+  the shared package is the specification's table, so the same finding cannot be filed as
+  HIGH by one path and LOW by another.
+- **A finding is filed once while it is open.** The nightly scan sees the same shared payer
+  every night; a reviewer should see one row, not thirty. `FLAG_DEDUPE_HOURS` (30 days)
+  also stops a long-ignored flag from being lost for ever.
+- **Three signals run outside the nightly scan, at the moment their evidence changes.**
+  Velocity is a single count, so the bid endpoint does it inline, guarded — a signal that
+  cannot be computed must never cost somebody a checkout. Shared payer and coverage run on
+  the `bids.confirmed` event, which is when a wallet number first attaches to an account
+  and when an auction's confirmed amounts move. A payment mismatch is filed inside the same
+  transaction as the failure, so the two cannot come apart.
+- **"Low" and "a run" are written down, because the specification does not fix them.**
+  `COVERAGE_RUN_LENGTH = 5` consecutive permitted amounts inside `COVERAGE_LOW_AMOUNTS =
+  20` of the cheapest. The run must also carry bids from at least two of the linked group:
+  one person's own ladder is velocity's business or nobody's. Both numbers are one edit
+  away in `fraud.constants.ts` and `longestLowRun` is a pure function with its own spec.
+- **Linked accounts are connected components, not pairs.** An account tied to a second by
+  a shared device and to a third by a shared payer puts all three in one group, which is
+  what "accounts linked by the signals above" means.
+- **The per-payment hook is narrowed to the account that paid.** All three linking
+  signals are `count(DISTINCT "userId")` over a group, which the nightly scan runs across
+  the whole table. Repeating that for every payment a provider confirms would be three
+  table scans per webhook, so the group queries take an optional `userId` that restricts
+  them to the wallets, devices and addresses that one account is attached to.
+- **`fraud.nightly` keeps its own `SystemState` key.** The runner writes
+  `fraud.nightly.lastRun` after every pass that asks, so the task records the Addis day of
+  the last scan that actually happened under `fraud.nightly.lastScan`. The rule is "once
+  per Addis day, at or after 02:00", which also means a server that was down at two
+  o'clock scans at the first pass after it comes back instead of skipping the day.
+
+### `Session.deviceHash` — the one schema change since B1 (2026-12-12)
+
+B1 created the whole schema so later sections would never fight over migrations, and
+B5–B12 added none. The shared-device signal needs to know which accounts a device has
+signed in to, and nothing in the schema could answer it: `X-Device-Id` was on the CORS
+allow-list and read by nobody.
+
+`Session` gained one nullable column, `deviceHash`, with an index on
+`(deviceHash, createdAt)` — migration `20261212090000_session_device_hash`. A session is
+started at register, at login and at every refresh, so a device's links stay fresh without
+a second table and without a write on the hot path. Only the SHA-256 of the header is
+kept: the signal never needs the value the client sent, and a raw identifier in the
+database would be one more thing to leak.
+
+The sign-up address needed no column at all — the earliest session of an account is its
+registration.
+
+Carried forward from B13:
+
+- **The blanket per-address cap is Cloudflare's job.** The default group is 120 a minute
+  per endpoint, so somebody spraying fifty endpoints has fifty allowances. The edge rule
+  the specification's own table names is the answer, and it belongs to B15's deployment.
+- **Nothing expires a fraud flag.** An open flag stands until a reviewer touches it, and
+  `FLAG_DEDUPE_HOURS` only stops it being re-filed. If the queue is ever left to rot, a
+  "stale open flag" report belongs on the dashboard rather than an automatic clearance.
+- **A confirmed flag does not suspend the account.** It costs the holder their wins and
+  nothing else; they can still bid and still pay entry fees. Whether a confirmed HIGH
+  signal should stop them bidding at all is a policy decision for B15, not a code change:
+  `EligibilityService.assertCanBid` is where it would go.
+- **Coverage is computed over confirmed bids only.** A group buying a run and never paying
+  leaves nothing for the signal to see, which is right — unpaid bids count for nothing
+  anywhere else either — but it does mean the signal arrives with the money.
+- **The audit log still has no retention rule.** B12 carried this forward to B13's cleanup
+  job; the job now exists and deliberately leaves `AuditLog` alone. The table is
+  append-only by trigger, the rows are the record of who did what, and deleting them is a
+  legal decision rather than housekeeping. The three tables the catalogue names are the
+  three it clears.
+- **Daily encrypted backups, the monthly restore test, dependency scanning in CI and the
+  `GET /time` comparison are B15's.** The checklist names them; `backup.db` is in the job
+  catalogue under B15, and CI does not exist yet.
+- **`pnpm audit --prod` reports one high advisory, and it is not fixed here.** `zod` below
+  4.6.6 can be made to exhaust memory on an oversized constrained collection
+  (GHSA-mrhx-c7xc-m3w5); the project is on `zod@^3.24.1`. Nothing reaches it from a
+  request: zod parses `process.env` once at startup, and every request body goes through
+  `class-validator` instead. The fix is a major upgrade of the one file that uses it
+  (`config/env.schema.ts`, whose `required_error` and `ZodIssueCode` both changed in
+  zod 4), which is a deliberate change rather than a security patch to slip into this
+  section. **Decide before launch.**
+- **`STAFF_SESSION_TTL` was missing from `.env.example`** since B12; it and
+  `RATE_LIMITS_ENABLED` are both documented there now.
 
 ## Phases (matching the frontend spec)
 

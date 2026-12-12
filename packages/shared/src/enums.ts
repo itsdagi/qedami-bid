@@ -132,6 +132,34 @@ export type NotificationStatus =
 export const ExclusionType = { BREAK: 'BREAK', SELF_EXCLUSION: 'SELF_EXCLUSION' } as const;
 export type ExclusionType = (typeof ExclusionType)[keyof typeof ExclusionType];
 
+/** Fraud signals computed by B13. Stored as `FraudFlag.signal`. */
+export const FraudSignal = {
+  SHARED_PAYER: 'SHARED_PAYER',
+  SHARED_DEVICE: 'SHARED_DEVICE',
+  SHARED_IP_BURST: 'SHARED_IP_BURST',
+  COORDINATED_COVERAGE: 'COORDINATED_COVERAGE',
+  VELOCITY: 'VELOCITY',
+  PAYMENT_MISMATCH: 'PAYMENT_MISMATCH',
+} as const;
+export type FraudSignal = (typeof FraudSignal)[keyof typeof FraudSignal];
+
+export const FraudSeverity = { LOW: 'LOW', MEDIUM: 'MEDIUM', HIGH: 'HIGH' } as const;
+export type FraudSeverity = (typeof FraudSeverity)[keyof typeof FraudSeverity];
+
+/** What a reviewer decided. `null` on `FraudFlag.outcome` means nobody has looked yet. */
+export const FraudOutcome = { CLEARED: 'CLEARED', CONFIRMED: 'CONFIRMED' } as const;
+export type FraudOutcome = (typeof FraudOutcome)[keyof typeof FraudOutcome];
+
+/** Which signal carries which severity. The table is the specification's, not a choice. */
+export const FRAUD_SIGNAL_SEVERITY: Record<FraudSignal, FraudSeverity> = {
+  SHARED_PAYER: FraudSeverity.HIGH,
+  SHARED_DEVICE: FraudSeverity.MEDIUM,
+  SHARED_IP_BURST: FraudSeverity.LOW,
+  COORDINATED_COVERAGE: FraudSeverity.HIGH,
+  VELOCITY: FraudSeverity.MEDIUM,
+  PAYMENT_MISMATCH: FraudSeverity.HIGH,
+};
+
 export const JobStatus = {
   PENDING: 'PENDING',
   RUNNING: 'RUNNING',

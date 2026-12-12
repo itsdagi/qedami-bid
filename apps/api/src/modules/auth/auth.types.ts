@@ -27,4 +27,6 @@ export interface IssuedTokens {
 export interface SessionContext {
   userAgent?: string | null;
   ip?: string | null;
+  /** Raw `X-Device-Id` header. Only its hash is stored (B13's shared-device signal). */
+  deviceId?: string | null;
 }

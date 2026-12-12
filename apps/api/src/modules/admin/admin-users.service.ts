@@ -21,6 +21,7 @@ import { isAdult, MIN_AGE_YEARS, parseBirthDate } from '../auth/age';
 import { PasswordService } from '../auth/password.service';
 import { SessionsService } from '../auth/sessions.service';
 import { LimitsService } from '../limits/limits.service';
+import { FraudService } from '../fraud/fraud.service';
 import {
   toAdminUserDetail,
   toAdminUserListItem,
@@ -59,6 +60,7 @@ export class AdminUsersService {
     private readonly sessions: SessionsService,
     private readonly passwords: PasswordService,
     private readonly audit: AuditService,
+    private readonly fraud: FraudService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
   ) {}
@@ -153,6 +155,7 @@ export class AdminUsersService {
       entryFeesPaidSantim: entryFees._sum.amountSantim ?? 0,
       activeExclusion,
       limits: await this.limits.view(userId),
+      fraudFlags: await this.fraud.summaryFor(userId),
       openOrders: openOrders.map((order) => ({
         id: order.id,
         auctionId: order.auctionId,

@@ -21,6 +21,7 @@ import { LimitsService } from '../limits/limits.service';
 import { LiveCountersService } from '../live/live-counters.service';
 import { effectiveStatus } from '../live/live.service';
 import { EligibilityService } from '../users/eligibility.service';
+import { FraudSignalsService } from '../fraud/fraud-signals.service';
 import { checkAmounts, repeatedAmounts } from './bid-amounts';
 import { toMyBidView, toMyBidsGroup, type MyBidView, type MyBidsGroup } from './bid.view';
 import { BidsTab, type MyBidsQuery, type PlaceBidsDto } from './dto';
@@ -61,6 +62,7 @@ export class BidsService {
     private readonly counters: LiveCountersService,
     private readonly limits: LimitsService,
     private readonly eligibility: EligibilityService,
+    private readonly signals: FraudSignalsService,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
   ) {}
@@ -157,6 +159,15 @@ export class BidsService {
     this.logger.log(
       `${dto.amountsSantim.length} bids placed on ${auction.slug}, payment ${checkout.paymentId}`,
     );
+
+    // B13's velocity signal. A signal that cannot be computed must never cost somebody
+    // a checkout they have already been given, so it is logged and forgotten.
+    try {
+      await this.signals.onBidsPlaced(userId, auctionId);
+    } catch (error) {
+      this.logger.error({ err: error, userId, auctionId }, 'Velocity check failed');
+    }
+
     return checkout;
   }
 

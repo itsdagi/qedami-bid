@@ -64,7 +64,14 @@ export async function createOpenAuction(
  */
 export async function createPaidBid(
   prisma: PrismaService,
-  options: { auctionId: string; userId: string; amountSantim?: number; entryFeeSantim?: number },
+  options: {
+    auctionId: string;
+    userId: string;
+    amountSantim?: number;
+    entryFeeSantim?: number;
+    /** The wallet number the provider reported. B13's shared-payer signal reads it. */
+    payerPhone?: string;
+  },
 ): Promise<{ payment: Payment; bid: Bid }> {
   const now = new Date();
 
@@ -76,6 +83,7 @@ export async function createPaidBid(
       amountSantim: options.entryFeeSantim ?? 2_000,
       status: 'PAID',
       txRef: `test-${randomUUID()}`,
+      ...(options.payerPhone ? { payerPhone: options.payerPhone } : {}),
       paidAt: now,
       expiresAt: new Date(now.getTime() + HOUR),
     },

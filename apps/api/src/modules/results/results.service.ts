@@ -9,6 +9,7 @@ import { PrismaService } from '../../infra/prisma.service';
 import { AuditAction, AuditEntity, AuditService } from '../audit';
 import { JobsService, JobType, uniqueKeyFor } from '../jobs';
 import { PaymentEventSource, PaymentVerificationService } from '../payments';
+import { FraudService } from '../fraud/fraud.service';
 import { bidSetHash } from './bid-set-hash';
 import { ALGORITHM_VERSION, computeResult, type ComputedResult, type ConfirmedBid } from './compute-result';
 import { crossCheckWinner } from './results.cross-check';
@@ -70,6 +71,7 @@ export class ResultsService {
     private readonly verification: PaymentVerificationService,
     private readonly jobs: JobsService,
     private readonly audit: AuditService,
+    private readonly fraud: FraudService,
     private readonly events: DomainEvents,
     private readonly config: AppConfigService,
     private readonly clock: Clock,
@@ -388,8 +390,8 @@ export class ResultsService {
   }
 
   /**
-   * Bidders who may not win: anyone not `ACTIVE`, and anyone a confirmed fraud flag
-   * stands against. Their bids still count towards uniqueness.
+   * Bidders who may not win: anyone not `ACTIVE`, and anyone a fraud flag stands
+   * against (B13's rule). Their bids still count towards uniqueness.
    */
   async ineligibleUserIds(
     client: PrismaService | Tx,
@@ -403,15 +405,12 @@ export class ResultsService {
         where: { id: { in: userIds }, status: { not: 'ACTIVE' } },
         select: { id: true },
       }),
-      // B13 owns the fraud signals; a flag reviewed and confirmed is the only one that
-      // costs a bidder their win.
-      client.fraudFlag.findMany({
-        where: { userId: { in: userIds }, outcome: 'CONFIRMED' },
-        select: { userId: true },
-      }),
+      // B13 owns the fraud signals, and decides what counts: an open HIGH flag blocks
+      // a win until somebody has looked at it, and a confirmed flag blocks it for good.
+      this.fraud.ineligibleFrom(client, userIds),
     ]);
 
-    return new Set([...inactive.map((row) => row.id), ...flagged.map((row) => row.userId)]);
+    return new Set([...inactive.map((row) => row.id), ...flagged]);
   }
 
   /** True when Postgres picks the same winning amount as `computeResult` does. */
